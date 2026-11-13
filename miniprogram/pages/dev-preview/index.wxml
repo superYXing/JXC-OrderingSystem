@@ -1,0 +1,43 @@
+<view class="page">
+  <view class="section">
+    <view class="section__title">图标</view>
+    <view class="icon-row">
+      <van-icon wx:for="{{icons}}" wx:key="*this" name="{{item}}" size="44rpx" color="#1a1a1a" />
+    </view>
+  </view>
+
+  <view class="section">
+    <view class="section__title">图片</view>
+    <view class="image-row">
+      <view class="image-item">
+        <van-image src="{{okImage}}" width="160rpx" height="160rpx" fit="cover" radius="16rpx" />
+        <view class="image-label">正常</view>
+      </view>
+      <view class="image-item">
+        <van-image src="{{brokenImage}}" width="160rpx" height="160rpx" fit="cover" radius="16rpx" binderror="onImageError">
+          <view slot="error" class="image-error">
+            <van-icon name="photo-fail" size="48rpx" color="#c8c9cc" />
+          </view>
+        </van-image>
+        <view class="image-label">失败占位</view>
+      </view>
+    </view>
+  </view>
+
+  <view class="section">
+    <view class="section__title">文字</view>
+    <view class="long-text">{{longText}}</view>
+  </view>
+
+  <view class="section">
+    <view class="section__title">列表</view>
+    <van-cell-group inset>
+      <van-cell title="门店" value="政远路菜市场" is-link />
+      <van-cell title="营业" value="08:00 - 19:00" />
+    </van-cell-group>
+  </view>
+
+  <view class="footer">
+    <van-tag plain type="primary">本地预览</van-tag>
+  </view>
+</view>

@@ -1,0 +1,238 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.linlinjava.litemall.db.dao.JxcOrderMapper">
+
+    <resultMap id="SubmitRowMap" type="org.linlinjava.litemall.db.domain.JxcOrderSubmitRow">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="submit_key" property="submitKey"/>
+        <result column="request_hash" property="requestHash"/>
+        <result column="order_id" property="orderId"/>
+        <result column="order_sn" property="orderSn"/>
+        <result column="add_time" property="addTime"/>
+    </resultMap>
+
+    <!-- SKU 行锁：调用方按 skuId 升序调用，保证加锁顺序一致 -->
+    <select id="lockSkuNumber" resultType="java.lang.Integer">
+        select `number`
+        from litemall_goods_product
+        where id = #{skuId} and deleted = 0
+        for update
+    </select>
+
+    <!-- R09：商品行锁 + 当前读成交列。锁顺序 goods → SKU（各按 id 升序），与后台编辑 guard→goods→SKU 兼容 -->
+    <resultMap id="GoodsSaleRowMap" type="org.linlinjava.litemall.db.domain.JxcGoodsSaleRow">
+        <id column="id" property="id"/>
+        <result column="name" property="name"/>
+        <result column="goods_sn" property="goodsSn"/>
+        <result column="pic_url" property="picUrl"/>
+        <result column="is_on_sale" property="isOnSale"/>
+        <result column="deleted" property="deleted"/>
+    </resultMap>
+
+    <select id="lockGoodsForSale" resultMap="GoodsSaleRowMap">
+        select id, name, goods_sn, pic_url, is_on_sale, deleted
+        from litemall_goods
+        where id = #{goodsId}
+        for update
+    </select>
+
+    <!-- R09：SKU 行锁 + 当前读价格/库存/归属。调用方须已持有所属商品行锁 -->
+    <resultMap id="SkuSaleRowMap" type="org.linlinjava.litemall.db.domain.JxcSkuSaleRow">
+        <id column="id" property="id"/>
+        <result column="goods_id" property="goodsId"/>
+        <result column="price" property="price"/>
+        <result column="number" property="number"/>
+        <result column="url" property="url"/>
+        <result column="deleted" property="deleted"/>
+    </resultMap>
+
+    <select id="lockSkuForSale" resultMap="SkuSaleRowMap">
+        select id, goods_id, price, `number`, url, deleted
+        from litemall_goods_product
+        where id = #{skuId}
+        for update
+    </select>
+
+    <select id="selectSubmit" resultMap="SubmitRowMap">
+        select id, user_id, submit_key, request_hash, order_id, order_sn, mode, add_time
+        from jxc_order_submit
+        where user_id = #{userId} and submit_key = #{submitKey}
+    </select>
+
+    <!-- 当前读：唯一键冲突后回查认领方已提交的行，绕开本事务的一致性读快照 -->
+    <select id="selectSubmitForUpdate" resultMap="SubmitRowMap">
+        select id, user_id, submit_key, request_hash, order_id, order_sn, mode, add_time
+        from jxc_order_submit
+        where user_id = #{userId} and submit_key = #{submitKey}
+        for update
+    </select>
+
+    <insert id="insertSubmit" parameterType="org.linlinjava.litemall.db.domain.JxcOrderSubmitRow"
+            useGeneratedKeys="true" keyProperty="id">
+        insert into jxc_order_submit (user_id, submit_key, request_hash, order_id, order_sn, mode, add_time)
+        values (#{userId}, #{submitKey}, #{requestHash}, #{orderId}, #{orderSn},
+                <choose><when test="mode != null">#{mode}</when><otherwise>'PICKUP'</otherwise></choose>,
+                #{addTime})
+    </insert>
+
+    <!-- O4：按订单读回下单模式（接单时决定履约形态） -->
+    <select id="selectSubmitByOrderId" resultMap="SubmitRowMap">
+        select id, user_id, submit_key, request_hash, order_id, order_sn, mode, add_time
+        from jxc_order_submit
+        where order_id = #{orderId}
+        order by id limit 1
+    </select>
+
+    <select id="selectCustomerOrdersByMode" resultMap="org.linlinjava.litemall.db.dao.LitemallOrderMapper.BaseResultMap">
+        select o.*
+        from litemall_order o
+        where o.user_id = #{userId} and o.deleted = 0
+        <if test="statuses != null">
+            and o.order_status in
+            <foreach collection="statuses" item="status" open="(" separator="," close=")">#{status}</foreach>
+        </if>
+        <!-- 转自取后以履约方式为准，未接单时使用下单快照。无记录的历史单只在全部中显示。 -->
+        and coalesce(
+            (select lower(f.mode) from jxc_order_fulfillment f where f.order_id = o.id),
+            (select lower(s.mode) from jxc_order_submit s
+                where s.user_id = o.user_id and s.order_id = o.id order by s.id limit 1)
+        ) = #{mode}
+        order by
+        <choose>
+            <when test="'id'.equalsIgnoreCase(sort)">o.id</when>
+            <otherwise>o.add_time</otherwise>
+        </choose>
+        <choose>
+            <when test="'asc'.equalsIgnoreCase(direction)">asc</when>
+            <otherwise>desc</otherwise>
+        </choose>,
+        o.id desc
+    </select>
+
+    <update id="updateSubmitOrder">
+        update jxc_order_submit
+        set order_id = #{orderId},
+            order_sn = #{orderSn}
+        where id = #{id}
+    </update>
+
+    <update id="updateOrderSnapshot">
+        update litemall_order
+        set price_type = #{priceType},
+            list_amount = #{listAmount},
+            member_discount = #{memberDiscount}
+        where id = #{orderId}
+    </update>
+
+    <update id="updateOrderGoodsSnapshot">
+        update litemall_order_goods
+        set price_type = #{priceType},
+            list_price = #{listPrice}
+        where id = #{orderGoodsId}
+    </update>
+
+    <!-- O2：付款截止时间固化（创建时写一次，之后只读） -->
+    <update id="updatePayDeadline">
+        update litemall_order
+        set pay_deadline = #{payDeadline}
+        where id = #{orderId}
+    </update>
+
+    <select id="selectPayDeadline" resultType="java.time.LocalDateTime">
+        select pay_deadline
+        from litemall_order
+        where id = #{orderId}
+    </select>
+
+    <select id="selectPayDeadlines" resultType="java.util.HashMap">
+        select id, pay_deadline as payDeadline
+        from litemall_order
+        where id in
+        <foreach collection="ids" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </select>
+
+    <!-- 付款确认 CAS：未付款且未过截止时间才推进；与超时关单天然互斥 -->
+    <update id="markPaid">
+        update litemall_order
+        set order_status = 201,
+            pay_time = #{payTime}
+        where id = #{orderId}
+          and order_status = 101
+          and (pay_deadline is null or pay_deadline &gt;= #{now})
+    </update>
+
+    <!-- 超时关单 CAS：未付款且截止时间已过才推进；NULL 截止时间的历史单永不自动关单 -->
+    <update id="markAutoCancel">
+        update litemall_order
+        set order_status = 103,
+            end_time = #{endTime}
+        where id = #{orderId}
+          and order_status = 101
+          and pay_deadline is not null
+          and pay_deadline &lt; #{now}
+    </update>
+
+    <select id="selectExpiredOrderIds" resultType="java.lang.Integer">
+        select id
+        from litemall_order
+        where order_status = 101
+          and pay_deadline is not null
+          and pay_deadline &lt; #{now}
+        order by id
+        limit #{limit}
+    </select>
+
+    <!-- O3：取餐完成 CAS（顾客确认 401 / 店主补记 402），均要求已付款 201 -->
+    <update id="markPickupConfirmed">
+        update litemall_order
+        set order_status = 401,
+            confirm_time = #{endTime}
+        where id = #{orderId}
+          and order_status = 201
+    </update>
+
+    <update id="markPickupAdminDone">
+        update litemall_order
+        set order_status = 402,
+            confirm_time = #{endTime}
+        where id = #{orderId}
+          and order_status = 201
+    </update>
+
+    <!-- O4：取消/退款状态 CAS（5.1 主状态映射：未付取消 102；退款处理中 202；全额到账 203） -->
+    <select id="lockOrder" resultType="java.lang.Integer">
+        select id from litemall_order where id = #{orderId} for update
+    </select>
+
+    <update id="markCustomerCancelUnpaid">
+        update litemall_order
+        set order_status = 102,
+            end_time = #{endTime}
+        where id = #{orderId}
+          and order_status = 101
+    </update>
+
+    <update id="markRefundReviewing">
+        update litemall_order
+        set order_status = 202,
+            end_time = #{endTime}
+        where id = #{orderId}
+          and order_status in (201, 202)
+    </update>
+
+    <update id="markRefundCompleted">
+        update litemall_order
+        set order_status = 203
+        where id = #{orderId}
+          and order_status = 202
+    </update>
+
+    <update id="markRefundRejected">
+        update litemall_order
+        set order_status = 201
+        where id = #{orderId}
+          and order_status = 202
+    </update>
+
+</mapper>

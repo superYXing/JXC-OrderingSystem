@@ -1,0 +1,14 @@
+<!-- 添加客服：设计稿整图 + 按钮/二维码两处热区 -->
+<view class="service-page {{artError ? 'has-system-error' : ''}}">
+  <image
+    wx:if="{{!artError}}"
+    class="svc-art"
+    src="/images/service-card.jpg"
+    mode="scaleToFill"
+    binderror="onArtError"
+  />
+  <system-error wx:else retry="{{false}}" />
+
+  <view wx:if="{{!artError}}" class="hotspot svc-qr" hover-class="svc-hover" bindtap="onTapQr" aria-label="客服二维码" />
+  <view wx:if="{{!artError}}" class="hotspot svc-btn" hover-class="svc-hover" bindtap="onTapQr" aria-label="长按识别二维码添加客服" />
+</view>

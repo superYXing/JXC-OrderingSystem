@@ -1,0 +1,87 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.linlinjava.litemall.db.dao.JxcOutboxTaskMapper">
+
+    <resultMap id="TaskMap" type="org.linlinjava.litemall.db.domain.JxcOutboxTask">
+        <id column="id" property="id"/>
+        <result column="business_key" property="businessKey"/>
+        <result column="task_type" property="taskType"/>
+        <result column="order_id" property="orderId"/>
+        <result column="payload" property="payload"/>
+        <result column="status" property="status"/>
+        <result column="leased_at" property="leasedAt"/>
+        <result column="attempts" property="attempts"/>
+        <result column="result_note" property="resultNote"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <sql id="cols">
+        id, business_key, task_type, order_id, payload, status, leased_at, attempts, result_note, created_at, updated_at
+    </sql>
+
+    <insert id="insert" parameterType="org.linlinjava.litemall.db.domain.JxcOutboxTask"
+            useGeneratedKeys="true" keyProperty="id">
+        insert into jxc_outbox_task
+            (business_key, task_type, order_id, payload, status, attempts, created_at, updated_at)
+        values
+            (#{businessKey}, #{taskType}, #{orderId}, #{payload}, #{status}, 0, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="selectByBusinessKey" resultMap="TaskMap">
+        select <include refid="cols"/>
+        from jxc_outbox_task
+        where business_key = #{businessKey}
+    </select>
+
+    <select id="selectPending" resultMap="TaskMap">
+        select <include refid="cols"/>
+        from jxc_outbox_task
+        where status = 'PENDING'
+        order by id
+        limit #{limit}
+    </select>
+
+    <!-- 租约 CAS：PENDING→PROCESSING，多 worker 只有一个真正消费 -->
+    <update id="lease">
+        update jxc_outbox_task
+        set status = 'PROCESSING',
+            leased_at = #{leasedAt},
+            attempts = attempts + 1,
+            updated_at = #{leasedAt}
+        where id = #{id}
+          and status = 'PENDING'
+    </update>
+
+    <update id="markDone">
+        update jxc_outbox_task
+        set status = 'DONE',
+            result_note = #{note},
+            updated_at = #{updatedAt}
+        where id = #{id}
+    </update>
+
+    <update id="markFailed">
+        update jxc_outbox_task
+        set status = 'FAILED',
+            result_note = #{note},
+            updated_at = #{updatedAt}
+        where id = #{id}
+    </update>
+
+    <!-- 发送结果未知：独立状态保留现场，不盲目重发 -->
+    <update id="markUnknown">
+        update jxc_outbox_task
+        set status = 'UNKNOWN',
+            result_note = #{note},
+            updated_at = #{updatedAt}
+        where id = #{id}
+    </update>
+
+    <select id="selectUnknownByOrder" resultMap="TaskMap">
+        select * from jxc_outbox_task
+        where order_id = #{orderId} and task_type like 'PRINT%' and status in ('PENDING','PROCESSING')
+        order by id desc limit 1
+    </select>
+
+</mapper>

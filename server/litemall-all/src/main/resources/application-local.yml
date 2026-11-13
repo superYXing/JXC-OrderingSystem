@@ -1,0 +1,62 @@
+# 本地联调 profile：只服务本机，数据库指向隔离容器，端口与其他模块区分开。
+# 启用方式：--spring.profiles.active=db,core,admin,wx,local
+# 运行基线：Java 25 + Spring Boot 4.1.2（见 docs/setup/baseline-upgrade.md）。
+server:
+  port: ${JXC_SERVER_PORT:18080}
+
+spring:
+  datasource:
+    druid:
+      # 容器内运行后端时用 JXC_DB_URL 覆盖为 jxc-mysql:3306
+      url: ${JXC_DB_URL:jdbc:mysql://127.0.0.1:13306/litemall?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&verifyServerCertificate=false&useSSL=false}
+      username: ${JXC_DB_USER:litemall}
+      password: ${JXC_DB_PASSWORD:litemall123456}
+
+# 本地开发登录兜底（仅本 profile 打开）
+#
+# 小程序登录要用 code 调微信接口换 openid，需要真实 AppSecret。没有凭据时模拟器拿不到 token，
+# 加购、下单、会员激活都无法联调。打开这个开关后，微信接口失败时改用固定 openid 建本地账号。
+#
+# 三条底线：
+#   1. 只在 local profile 出现，cloud/生产 profile 不配置即为关闭；
+#   2. openid 固定，不按 code 派生，否则每次 wx.login 都会新建用户；
+#   3. 缺 userInfo 仍按参数错误拒绝，兜底不放宽任何校验。
+jxc:
+  local-login:
+    enabled: ${JXC_LOCAL_LOGIN:true}
+    open-id: local_dev_openid
+  # O2 本地模拟支付（仅本 profile 打开）：模拟网关确认回执，不产生真实资金行为。
+  # cloud/生产 profile 不配置即为关闭；关闭时 /wx/order/pay/confirm 返回 9030。
+  pay:
+    mock-enabled: ${JXC_PAY_MOCK:true}
+    # 超时关单扫描周期（秒）由 OrderExpiryWorker 固定 30s；此开关可整体关闭 worker
+    expiry-worker: true
+  # R04 本地模拟配送网关（仅本 profile 打开）：验证报价/失效/不可达，不产生真实配送请求。
+  # behavior: ok / expired / unreachable / rejected / unknown（故障注入，供用例验证）
+  delivery:
+    mock-enabled: ${JXC_DELIVERY_MOCK:true}
+    mock:
+      fee-fen: 500
+      behavior: ok
+  # O4 本地模拟退款网关（仅本 profile 打开）：预算记账 + 回执结算。
+  # behavior: ok / unknown / failed（注入未知结果与失败，供预算与乱序用例验证）
+  refund:
+    mock-enabled: ${JXC_REFUND_MOCK:true}
+    mock:
+      behavior: ok
+  # 可以取餐一次性订阅提醒。template-id 缺省为空：登记可用（意向），
+  # 正式发送保持关闭（消费处 SKIPPED:NOTIFY_DISABLED）；拿到正式模板 ID 后填入并另行真机验收。
+  # mock-enabled 仅本 profile 打开；mock.behavior: ok / unknown / failed（故障注入）。
+  notify:
+    template-id: ${JXC_NOTIFY_TEMPLATE_ID:}
+    mock-enabled: ${JXC_NOTIFY_MOCK:true}
+    mock:
+      behavior: ok
+
+# 本地存储生成的图片 URL 前缀。上传时后端按它拼出完整地址直接写进数据库，
+# 默认用局域网 IP：手机真机和电脑模拟器都能访问；localhost/127.0.0.1 在真机上指手机自己。
+# IP 变了不用改代码：设环境变量 JXC_STORAGE_ADDRESS 即可覆盖。
+litemall:
+  storage:
+    local:
+      address: ${JXC_STORAGE_ADDRESS:http://192.168.1.103:18080/wx/storage/fetch/}

@@ -1,0 +1,476 @@
+/* 点单页：结构按原型 #page-menu，价格组/数量按钮按 customer-review.css 的最终覆盖样式
+   原型宽度 375px，这里按 750rpx 等比换算（1px = 2rpx）。 */
+page {
+  background: #FFFFFF;
+}
+
+.page {
+  height: 100vh;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: #FFFFFF;
+  color: #1C1C1E;
+  box-sizing: border-box;
+}
+
+/* ---------------- 店铺头 ---------------- */
+.shop-header {
+  flex-shrink: 0;
+  padding: 32rpx 32rpx 28rpx;
+  background: #FFFFFF;
+}
+
+.shop-top {
+  display: flex;
+  flex-direction: column;
+  align-items: stretch;
+  gap: 24rpx;
+}
+
+.shop-title {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  min-width: 0;
+}
+
+.shop-title .name {
+  font-size: 32rpx;
+  font-weight: 650;
+  letter-spacing: -0.6rpx;
+  color: #1C1C1E;
+  white-space: normal;
+}
+
+.mode-switch {
+  display: grid;
+  grid-template-columns: 1fr 1fr;
+  padding: 6rpx;
+  background: #F2F2F7;
+  border-radius: 24rpx;
+}
+
+.mode-option {
+  padding: 16rpx 20rpx;
+  font-size: 24rpx;
+  line-height: 36rpx;
+  text-align: center;
+  border-radius: 18rpx;
+  color: #8E8E93;
+}
+
+.mode-option.active {
+  background: #1C1C1E;
+  color: #FFFFFF;
+  font-weight: 600;
+}
+
+.shop-distance {
+  font-size: 22rpx;
+  line-height: 34rpx;
+  color: #8E8E93;
+  margin-top: 22rpx;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+}
+
+.shop-notice {
+  margin-top: 8rpx;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 20rpx;
+  line-height: 32rpx;
+  color: #A0A0A5;
+}
+
+.notice-text {
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.notice-more {
+  color: #A0A0A5;
+  margin-left: 16rpx;
+}
+
+/* ---------------- 主体：分类栏 + 商品 ---------------- */
+.menu-body {
+  flex: 1;
+  display: flex;
+  align-items: stretch;
+  border-top: 2rpx solid #F2F2F7;
+  min-height: 0;
+  overflow: hidden;
+}
+
+.cates {
+  width: 148rpx;
+  flex-shrink: 0;
+  background: #F7F7F9;
+  height: 100%;
+  padding: 24rpx 10rpx;
+  box-sizing: border-box;
+}
+
+.cate {
+  padding: 28rpx 6rpx;
+  margin-bottom: 10rpx;
+  border-radius: 20rpx;
+  font-size: 24rpx;
+  line-height: 36rpx;
+  color: #8E8E93;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.cate.active {
+  background: #FFFFFF;
+  color: #1C1C1E;
+  font-weight: 600;
+}
+
+.cate-icon {
+  display: flex;
+  width: 60rpx;
+  height: 60rpx;
+  margin: 0 auto 14rpx;
+  border-radius: 50%;
+  background: #F1EBDD;
+  color: #7D6745;
+  align-items: center;
+  justify-content: center;
+  font-size: 24rpx;
+  font-weight: 700;
+}
+
+.cate.active .cate-icon {
+  background: #ECE7DA;
+}
+
+.cate-name {
+  display: block;
+  line-height: 36rpx;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.goods-panel {
+  flex: 1;
+  min-width: 0;
+  background: #FFFFFF;
+  height: 100%;
+}
+
+.goods-cate-title {
+  padding: 36rpx 24rpx 0;
+  font-size: 24rpx;
+  line-height: 36rpx;
+  font-weight: 500;
+  color: #8E8E93;
+}
+
+.state {
+  padding: 120rpx 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 24rpx;
+  color: #8E8E93;
+}
+
+.state--error {
+  color: #B52B25;
+}
+
+/* ---------------- 商品行：图片 84×110，信息与价格组正常流 ---------------- */
+.goods-list {
+  padding: 0 24rpx 168rpx;
+  background: #FFFFFF;
+}
+
+.goods {
+  display: flex;
+  align-items: flex-start;
+  gap: 24rpx;
+  padding: 36rpx 0;
+  margin: 0;
+  border-bottom: 2rpx solid #F2F2F7;
+}
+
+.goods:last-child {
+  border-bottom: 0;
+}
+
+.goods .pic {
+  width: 168rpx;
+  height: 220rpx;
+  border-radius: 24rpx;
+  background: #F2F2F7;
+  overflow: hidden;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+}
+
+.pic__img {
+  width: 100%;
+  height: 100%;
+  display: block;
+}
+
+.goods .info {
+  flex: 1;
+  min-width: 0;
+}
+
+.gname {
+  font-size: 28rpx;
+  line-height: 1.45;
+  font-weight: 600;
+  letter-spacing: -0.4rpx;
+  margin: 0 0 8rpx;
+  color: #1C1C1E;
+  overflow-wrap: anywhere;
+}
+
+.gdesc {
+  font-size: 22rpx;
+  line-height: 32rpx;
+  margin: 0 0 18rpx;
+  color: #8E8E93;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.price-row {
+  display: flex;
+  flex-flow: row wrap;
+  align-items: center;
+  gap: 10rpx 12rpx;
+}
+
+.mprice {
+  display: inline-flex;
+  align-items: baseline;
+  white-space: nowrap;
+  font-size: 42rpx;
+  font-weight: 650;
+  line-height: 50rpx;
+  letter-spacing: -1rpx;
+  font-variant-numeric: tabular-nums;
+  color: #1C1C1E;
+  background: none;
+  padding: 0;
+  border-radius: 0;
+}
+
+.mprice-symbol {
+  font-size: 24rpx;
+  font-weight: 500;
+  margin-right: 4rpx;
+}
+
+.mtag {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  font-size: 18rpx;
+  line-height: 30rpx;
+  padding: 0 8rpx;
+  border-radius: 8rpx;
+  background: #F2F2F7;
+  color: #636366;
+  white-space: nowrap;
+}
+
+.goods-bottom {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 16rpx;
+  margin-top: 16rpx;
+  min-width: 0;
+}
+
+.oprice {
+  font-size: 22rpx;
+  line-height: 34rpx;
+  color: #AAAAB0;
+  text-decoration: line-through;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.qty-control {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  height: 56rpx;
+  margin-left: auto;
+  font-size: 24rpx;
+  color: #1C1C1E;
+  font-variant-numeric: tabular-nums;
+}
+
+.qty-num {
+  min-width: 28rpx;
+  text-align: center;
+}
+
+.qty-btn {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 52rpx;
+  height: 52rpx;
+  border: 2rpx solid #D1D1D6;
+  border-radius: 50%;
+  font-size: 38rpx;
+  line-height: 1;
+  color: #636366;
+  background: #FFFFFF;
+}
+
+.qty-btn.is-off {
+  color: #C7C7CC;
+  border-color: #E5E5EA;
+}
+
+.qty-btn.plus {
+  background: #1C1C1E;
+  color: #FFFFFF;
+  border-color: #1C1C1E;
+}
+
+/* ---------------- 底部购物车栏 ---------------- */
+.cart-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 112rpx;
+  background: rgba(255, 255, 255, 0.97);
+  border-top: 2rpx solid #EEEEEE;
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding-left: 32rpx;
+  z-index: 40;
+}
+
+.cart-icon {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.cart-count {
+  position: absolute;
+  top: -12rpx;
+  right: -20rpx;
+  background: #1C1C1E;
+  color: #FFFFFF;
+  font-size: 20rpx;
+  min-width: 34rpx;
+  height: 34rpx;
+  border-radius: 17rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 0 8rpx;
+  font-weight: 700;
+}
+
+.cart-total {
+  flex: 1;
+  color: #1C1C1E;
+  font-size: 34rpx;
+  font-weight: 600;
+  font-variant-numeric: tabular-nums;
+}
+
+.checkout-btn {
+  height: 112rpx;
+  min-width: 220rpx;
+  background: #1C1C1E;
+  color: #FFFFFF;
+  font-size: 30rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.checkout-btn.is-off {
+  opacity: 0.4;
+}
+
+/* ---------------- 购物车抽屉 ---------------- */
+.cart-drawer {
+  padding-bottom: 0;
+}
+
+.drawer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 28rpx;
+  font-weight: 700;
+  padding: 28rpx 36rpx 20rpx;
+}
+
+.drawer-clear {
+  color: #8E8E93;
+  font-size: 24rpx;
+  font-weight: 400;
+}
+
+.drawer-body {
+  max-height: 50vh;
+  padding: 0 36rpx 36rpx;
+}
+
+.drawer-item {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 18rpx 0;
+  border-bottom: 2rpx solid #F2F2F7;
+  font-size: 26rpx;
+  color: #1C1C1E;
+}
+
+.drawer-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.drawer-qty {
+  color: #636366;
+}
+
+.drawer-price {
+  width: 140rpx;
+  text-align: right;
+  font-variant-numeric: tabular-nums;
+}
+
+.drawer-empty {
+  padding: 40rpx 0 20rpx;
+  text-align: center;
+  color: #8E8E93;
+  font-size: 24rpx;
+}

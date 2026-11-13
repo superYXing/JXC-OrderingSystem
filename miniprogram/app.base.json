@@ -1,0 +1,104 @@
+{
+  "pages": [
+    "pages/home/index",
+    "pages/menu/index",
+    "pages/orders/index",
+    "pages/mine/index",
+    "pages/product/index",
+    "pages/checkout/index",
+    "pages/service/index",
+    "pages/index/index",
+    "pages/all-orders/index",
+    "pages/my/index",
+    "pages/my/feedback",
+    "pages/my/user-code",
+    "pages/ad/index",
+    "pages/pay/index",
+    "pages/shop/select",
+    "pages/shop/detail",
+    "pages/shop/join-apply",
+    "pages/youhui-pay/index",
+    "pages/member-center/index",
+    "pages/order-details/index",
+    "pages/order-details/scan-result",
+    "pages/order-details/doing",
+    "pages/refund-apply/index",
+    "pages/about/index",
+    "pages/coupons/index",
+    "pages/booking/index",
+    "pages/asset/index",
+    "pages/asset/recharge-log",
+    "pages/asset/cash-log",
+    "pages/sign/index",
+    "pages/score/logs",
+    "pages/notice/detail",
+    "pages/queue/index",
+    "pages/cart/index",
+    "pages/cart/order",
+    "pages/goods-details/index",
+    "pages/goods/list",
+    "pages/card/index",
+    "pages/card/logs",
+    "pages/card/exchange",
+    "pages/card/send",
+    "pages/card/receive"
+  ],
+  "requiredPrivateInfos": [
+    "getLocation",
+    "chooseLocation",
+    "chooseAddress"
+  ],
+  "window": {
+    "backgroundTextStyle": "light",
+    "navigationBarBackgroundColor": "#fff",
+    "navigationBarTitleText": "WeChat",
+    "navigationBarTextStyle": "black"
+  },
+  "tabBar": {
+    "color": "#AAAAAA",
+    "selectedColor": "#111111",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/home/index",
+        "iconPath": "images/tab/home-off.png",
+        "selectedIconPath": "images/tab/home-on.png",
+        "text": "首页"
+      },
+      {
+        "pagePath": "pages/menu/index",
+        "iconPath": "images/tab/menu-off.png",
+        "selectedIconPath": "images/tab/menu-on.png",
+        "text": "点单"
+      },
+      {
+        "pagePath": "pages/orders/index",
+        "iconPath": "images/tab/orders-off.png",
+        "selectedIconPath": "images/tab/orders-on.png",
+        "text": "订单"
+      },
+      {
+        "pagePath": "pages/mine/index",
+        "iconPath": "images/tab/mine-off.png",
+        "selectedIconPath": "images/tab/mine-on.png",
+        "text": "我的"
+      }
+    ]
+  },
+  "permission": {
+    "scope.userLocation": {
+      "desc": "获取离你最近的门店"
+    }
+  },
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents",
+  "subPackages": [
+    {
+      "root": "packages/address",
+      "pages": [
+        "pages/jxc-address/index"
+      ]
+    }
+  ]
+}

@@ -1,0 +1,30 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.linlinjava.litemall.db.dao.JxcPickupNoticeMapper">
+
+    <sql id="allColumns">
+        id, order_id, user_id, open_id, template_id, request_id, created_at, updated_at
+    </sql>
+
+    <resultMap id="noticeMap" type="org.linlinjava.litemall.db.domain.JxcPickupNotice">
+        <id column="id" property="id"/>
+        <result column="order_id" property="orderId"/>
+        <result column="user_id" property="userId"/>
+        <result column="open_id" property="openId"/>
+        <result column="template_id" property="templateId"/>
+        <result column="request_id" property="requestId"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="org.linlinjava.litemall.db.domain.JxcPickupNotice">
+        INSERT INTO jxc_pickup_notice
+            (order_id, user_id, open_id, template_id, request_id, created_at, updated_at)
+        VALUES
+            (#{orderId}, #{userId}, #{openId}, #{templateId}, #{requestId}, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="selectByOrderId" resultMap="noticeMap">
+        SELECT <include refid="allColumns"/> FROM jxc_pickup_notice WHERE order_id = #{orderId}
+    </select>
+</mapper>

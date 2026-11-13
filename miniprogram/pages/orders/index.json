@@ -1,0 +1,12 @@
+{
+  "navigationBarTitleText": "订单",
+  "navigationBarBackgroundColor": "#FFFFFF",
+  "navigationBarTextStyle": "black",
+  "backgroundColor": "#F7F7F7",
+  "enablePullDownRefresh": true,
+  "backgroundTextStyle": "dark",
+  "usingComponents": {
+    "van-loading": "@vant/weapp/loading/index",
+    "system-error": "/components/system-error/index"
+  }
+}

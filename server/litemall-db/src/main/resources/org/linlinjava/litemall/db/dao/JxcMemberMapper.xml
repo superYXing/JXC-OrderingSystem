@@ -1,0 +1,139 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  会员资料、共享激活码与审计的自定义 SQL。
+  依赖增量迁移 server/litemall-db/sql/jxc/V003__member_profile.sql。
+-->
+<mapper namespace="org.linlinjava.litemall.db.dao.JxcMemberMapper">
+
+  <select id="selectProfile" resultType="org.linlinjava.litemall.db.domain.JxcMemberRow">
+    select user_id      as userId,
+           status,
+           source,
+           activated_at as activatedAt,
+           expires_on   as expiresOn,
+           note,
+           version,
+           created_at   as createdAt,
+           updated_at   as updatedAt
+    from jxc_member_profile
+    where user_id = #{userId}
+  </select>
+
+  <insert id="insertProfile" parameterType="org.linlinjava.litemall.db.domain.JxcMemberRow">
+    insert into jxc_member_profile (user_id, status, source, activated_at, expires_on, note, version,
+                                    created_at, updated_at)
+    values (#{userId}, #{status}, #{source}, #{activatedAt}, #{expiresOn}, #{note}, 0, now(), now())
+    on duplicate key update
+      status = values(status),
+      source = values(source),
+      activated_at = values(activated_at),
+      expires_on = values(expires_on),
+      note = values(note),
+      version = version + 1,
+      updated_at = now()
+  </insert>
+
+  <update id="updateProfileWithVersion">
+    update jxc_member_profile
+    set status = #{status},
+        source = #{source},
+        activated_at = #{activatedAt},
+        expires_on = #{expiresOn},
+        note = #{note},
+        version = version + 1,
+        updated_at = now()
+    where user_id = #{userId} and version = #{expectedVersion}
+  </update>
+
+  <update id="updateProfileOpen">
+    update jxc_member_profile
+    set status = #{status},
+        source = #{source},
+        activated_at = #{activatedAt},
+        expires_on = #{expiresOn},
+        note = #{note},
+        version = version + 1,
+        updated_at = now()
+    where user_id = #{userId}
+  </update>
+
+  <select id="selectSharedCode" resultType="java.lang.String">
+    select code from jxc_member_shared_code where id = 1 and enabled = 1
+  </select>
+
+  <select id="countAuditByRequest" resultType="int">
+    select count(*) from jxc_member_audit where user_id = #{userId} and request_id = #{requestId}
+  </select>
+
+  <insert id="insertAudit">
+    insert into jxc_member_audit (user_id, action, source, operator, request_id, result, created_at)
+    values (#{userId}, #{action}, #{source}, #{operator}, #{requestId}, #{result}, now())
+  </insert>
+
+  <select id="countActiveUser" resultType="int">
+    select count(*) from litemall_user where id = #{userId} and deleted = 0
+  </select>
+
+  <sql id="memberListWhere">
+    from litemall_user u
+    left join jxc_member_profile p on p.user_id = u.id
+    where u.deleted = 0
+    <if test="query != null and query != ''">
+      and (u.username like concat('%', #{query}, '%')
+           or u.nickname like concat('%', #{query}, '%')
+           or u.mobile like concat('%', #{query}, '%'))
+    </if>
+    <if test="status == 'ACTIVE'">
+      and p.status = 'ACTIVE' and (p.expires_on is null or p.expires_on &gt;= curdate())
+    </if>
+    <if test="status == 'EXPIRED'">
+      and ((p.status = 'ACTIVE' and p.expires_on is not null and p.expires_on &lt; curdate())
+           or p.status = 'EXPIRED')
+    </if>
+    <if test="status == 'DISABLED'">
+      and p.status = 'DISABLED'
+    </if>
+    <if test="status == 'NORMAL'">
+      and (p.user_id is null or p.status = 'NORMAL')
+    </if>
+  </sql>
+
+  <select id="selectMemberList" resultType="org.linlinjava.litemall.db.domain.JxcMemberListRow">
+    select u.id                  as userId,
+           u.nickname            as nickname,
+           u.avatar              as avatar,
+           u.mobile              as mobile,
+           coalesce(p.status, 'NORMAL') as status,
+           p.source              as source,
+           p.activated_at        as activatedAt,
+           p.expires_on          as expiresOn,
+           p.note                as note,
+           coalesce(p.version, 0) as version
+    <include refid="memberListWhere"/>
+    order by u.id desc
+    limit #{offset}, #{limit}
+  </select>
+
+  <select id="countMemberList" resultType="int">
+    select count(*)
+    <include refid="memberListWhere"/>
+  </select>
+
+  <select id="selectMemberDetail" resultType="org.linlinjava.litemall.db.domain.JxcMemberListRow">
+    select u.id                  as userId,
+           u.nickname            as nickname,
+           u.avatar              as avatar,
+           u.mobile              as mobile,
+           coalesce(p.status, 'NORMAL') as status,
+           p.source              as source,
+           p.activated_at        as activatedAt,
+           p.expires_on          as expiresOn,
+           p.note                as note,
+           coalesce(p.version, 0) as version
+    from litemall_user u
+    left join jxc_member_profile p on p.user_id = u.id
+    where u.id = #{userId} and u.deleted = 0
+  </select>
+
+</mapper>

@@ -1,0 +1,76 @@
+/* 首页：海报铺满，热区坐标沿用原型 #hs-pickup / #hs-delivery / #hs-service 的百分比 */
+page {
+  background: #FAE5D0;
+  height: 100%;
+  overflow: hidden;
+}
+
+.poster-wrap {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  background: #FAE5D0;
+  overflow: hidden;
+}
+
+.poster {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.poster-fallback {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  color: #3D2B24;
+}
+
+.fallback-brand {
+  font-size: 96rpx;
+  font-weight: 700;
+  letter-spacing: 8rpx;
+}
+
+.fallback-sub {
+  margin-top: 18rpx;
+  font-size: 36rpx;
+  letter-spacing: 12rpx;
+  color: #806F66;
+}
+
+.hotspot {
+  position: absolute;
+  border-radius: 36rpx;
+  background: transparent;
+}
+
+.hs-hover {
+  background: rgba(214, 138, 74, 0.12);
+}
+
+.hs-pickup {
+  left: 7.6%;
+  top: 41.3%;
+  width: 41.5%;
+  height: 17.3%;
+}
+
+.hs-delivery {
+  left: 51.2%;
+  top: 41.3%;
+  width: 40.8%;
+  height: 17.3%;
+}
+
+.hs-service {
+  left: 2.3%;
+  top: 60.2%;
+  width: 95.2%;
+  height: 25%;
+  border-radius: 48rpx;
+}
+
+.has-system-error{background:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh}.has-system-error system-error{width:100%;}

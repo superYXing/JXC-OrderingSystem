@@ -1,0 +1,3 @@
+<template><section class="system-error" role="alert"><img src="/system-error.svg" alt="盖着被子休息的小猪" /><p>系统偷懒了，请联系管理员</p><button v-if="retry" type="button" @click="$emit('retry')">重新加载</button></section></template>
+<script>export default { props: { retry: { type: Boolean, default: true } }, emits: ['retry'] }</script>
+<style scoped>.system-error{display:flex;min-height:420px;flex-direction:column;align-items:center;justify-content:center;padding:28px;background:#fff}.system-error img{width:260px;max-width:100%;height:300px;object-fit:contain}.system-error p{color:#91765d;letter-spacing:3px;text-align:center;margin:16px 0}.system-error button{margin-top:18px;padding:8px 20px;border:1px solid #e8ded4;border-radius:20px;color:#8b735e;background:white;cursor:pointer}</style>

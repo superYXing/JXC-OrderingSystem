@@ -1,0 +1,68 @@
+/* 本地诊断页：iOS 式留白与层级，仅用于组件与资源确认 */
+.page {
+  min-height: 100vh;
+  padding: 32rpx 32rpx 64rpx;
+  box-sizing: border-box;
+  background: #ffffff;
+}
+
+.section {
+  margin-bottom: 56rpx;
+}
+
+.section__title {
+  margin-bottom: 24rpx;
+  font-size: 26rpx;
+  color: #8a8a8e;
+  letter-spacing: 1rpx;
+}
+
+.icon-row {
+  display: flex;
+  justify-content: space-between;
+  padding: 32rpx 40rpx;
+  background: #f7f7f8;
+  border-radius: 24rpx;
+}
+
+.image-row {
+  display: flex;
+  gap: 32rpx;
+}
+
+.image-item {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+}
+
+.image-label {
+  margin-top: 16rpx;
+  font-size: 24rpx;
+  color: #8a8a8e;
+}
+
+.image-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 100%;
+  height: 100%;
+  background: #f2f2f4;
+}
+
+.long-text {
+  padding: 28rpx 32rpx;
+  font-size: 28rpx;
+  line-height: 1.6;
+  color: #1a1a1a;
+  background: #f7f7f8;
+  border-radius: 24rpx;
+  word-break: break-all;
+}
+
+.footer {
+  margin-top: 24rpx;
+  display: flex;
+  justify-content: center;
+}

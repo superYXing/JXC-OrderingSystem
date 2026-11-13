@@ -1,0 +1,43 @@
+.page { box-sizing: border-box; min-height: 100vh; padding: 28rpx 32rpx; background: #f2f2f7; color: #1c1c1e; font-size: 28rpx; }
+.card { background: #fff; border-radius: 24rpx; padding: 24rpx; margin-bottom: 20rpx; overflow-wrap: anywhere; }
+.contact, .card-foot, .card-actions, .field { display: flex; align-items: center; gap: 16rpx; }
+.field { flex-wrap: wrap; }
+.field-error { flex: 0 0 100%; color: #b52b25; font-size: 22rpx; line-height: 1.4; }
+.select-hint { padding: 0 16rpx 16rpx; color: #636366; font-size: 25rpx; }
+.card-pressed { background: #f7f7f9; }
+.contact, .card-foot { flex-wrap: wrap; }
+.name, .location-name { font-weight: 600; }
+.default-label { background: #f2f2f7; color: #636366; border-radius: 8rpx; padding: 4rpx 10rpx; font-size: 22rpx; }
+.details { margin-top: 12rpx; line-height: 1.5; }
+.card-foot { justify-content: space-between; border-top: 1px solid #e5e5ea; margin-top: 20rpx; padding-top: 8rpx; }
+.map-status, .section-title, .location-addr, .dirty-tip { color: #636366; font-size: 25rpx; }
+.card-actions { margin-left: auto; gap: 0; }
+.page button { margin: 0; font-size: 28rpx; line-height: 1.4; padding: 16rpx 24rpx; border-radius: 18rpx; background: #f2f2f7; color: #1c1c1e; }
+.page button::after { border: 0; }
+.card-actions button { background: transparent; min-height: 72rpx; }
+.page button.primary { background: #1c1c1e; color: #fff; min-height: 88rpx; }
+.page button.secondary { margin-top: 12rpx; background: transparent; }
+.page button[disabled] { opacity: 0.5; }
+.bottom-bar { position: fixed; bottom: 0; left: 0; right: 0; padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #e5e5ea; }
+.page.has-bottom-bar { padding-bottom: calc(148rpx + env(safe-area-inset-bottom)); }
+.state { text-align: center; padding: 88rpx 16rpx; color: #636366; }
+.section-title { margin: 8rpx 16rpx 12rpx; }
+.form { padding-bottom: env(safe-area-inset-bottom); }
+.form-group { padding: 0 24rpx; }
+.form-group button { margin: 12rpx 0 16rpx; }
+.field { box-sizing: border-box; min-height: 88rpx; padding: 16rpx 0; justify-content: space-between; }
+.field + .field, picker { border-top: 1px solid #e5e5ea; }
+.field-label { flex: 0 0 116rpx; }
+.field-value, .field input, .field textarea { min-width: 0; flex: 1; font-size: 28rpx; }
+.detail-field { border-top: 1px solid #e5e5ea; align-items: flex-start; }
+.field textarea, .paste-area { width: 100%; box-sizing: border-box; line-height: 1.5; min-height: 52rpx; }
+.paste-area { padding-top: 20rpx; min-height: 112rpx; }
+.chevron { font-size: 40rpx; line-height: 1; color: #636366; }
+.location-box { padding-top: 20rpx; }
+.location-addr { margin-top: 8rpx; }
+.dirty-tip { border-top: 1px solid #e5e5ea; padding: 12rpx 0; }
+.mask { position: fixed; inset: 0; background: rgba(0,0,0,0.4); z-index: 10; }
+.sheet { position: absolute; left: 0; right: 0; bottom: 0; background: #fff; border-radius: 24rpx 24rpx 0 0; padding: 32rpx 28rpx calc(24rpx + env(safe-area-inset-bottom)); }
+.sheet-title { font-weight: 600; margin-bottom: 16rpx; }
+.candidate-list { height: 44vh; }
+.candidate { padding: 20rpx 0; border-bottom: 1px solid #e5e5ea; overflow-wrap: anywhere; }

@@ -1,0 +1,128 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.linlinjava.litemall.db.dao.JxcPaymentMapper">
+
+    <resultMap id="PaymentMap" type="org.linlinjava.litemall.db.domain.JxcPayment">
+        <id column="id" property="id"/>
+        <result column="pay_sn" property="paySn"/>
+        <result column="order_id" property="orderId"/>
+        <result column="user_id" property="userId"/>
+        <result column="amount_fen" property="amountFen"/>
+        <result column="status" property="status"/>
+        <result column="request_id" property="requestId"/>
+        <result column="purpose" property="purpose"/>
+        <result column="paid_fen" property="paidFen"/>
+        <result column="refund_reserved_fen" property="refundReservedFen"/>
+        <result column="refunded_fen" property="refundedFen"/>
+        <result column="version" property="version"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="confirmed_at" property="confirmedAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <insert id="insert" parameterType="org.linlinjava.litemall.db.domain.JxcPayment"
+            useGeneratedKeys="true" keyProperty="id">
+        insert into jxc_payment (pay_sn, order_id, user_id, amount_fen, status, request_id, purpose, created_at, confirmed_at, updated_at)
+        values (#{paySn}, #{orderId}, #{userId}, #{amountFen}, #{status}, #{requestId},
+                <choose><when test="purpose != null">#{purpose}</when><otherwise>'ORDER'</otherwise></choose>,
+                #{createdAt}, #{confirmedAt}, #{updatedAt})
+    </insert>
+
+    <select id="selectByPaySn" resultMap="PaymentMap">
+        select id, pay_sn, order_id, user_id, amount_fen, status, request_id, created_at, confirmed_at, updated_at
+        from jxc_payment
+        where pay_sn = #{paySn}
+    </select>
+
+    <select id="selectWaitPayByOrder" resultMap="PaymentMap">
+        select id, pay_sn, order_id, user_id, amount_fen, status, request_id, created_at, confirmed_at, updated_at
+        from jxc_payment
+        where order_id = #{orderId} and status = 'WAIT_PAY'
+        order by id desc
+        limit 1
+    </select>
+
+    <!-- 仅在仍为 WAIT_PAY 时确认，天然幂等：重复调用影响 0 行；确认时固化实收 paid_fen -->
+    <update id="markSuccess">
+        update jxc_payment
+        set status = 'SUCCESS',
+            request_id = #{requestId},
+            paid_fen = amount_fen,
+            confirmed_at = #{confirmedAt},
+            updated_at = #{confirmedAt}
+        where id = #{id} and status = 'WAIT_PAY'
+    </update>
+
+    <update id="markClosed">
+        update jxc_payment
+        set status = 'CLOSED',
+            updated_at = #{updatedAt}
+        where id = #{id} and status = 'WAIT_PAY'
+    </update>
+
+    <select id="selectByOrder" resultType="java.util.HashMap">
+        select pay_sn as paySn, status, amount_fen as amountFen, request_id as requestId,
+               created_at as createdAt, confirmed_at as confirmedAt
+        from jxc_payment
+        where order_id = #{orderId}
+        order by id
+    </select>
+
+    <!-- O4：当前读锁单笔支付行（预算记账前调用，锁定顺序：order → fulfillment → payment.id 升序） -->
+    <select id="selectByIdForUpdate" resultMap="PaymentMap">
+        select id, pay_sn, order_id, user_id, amount_fen, status, request_id, purpose,
+               paid_fen, refund_reserved_fen, refunded_fen, version, created_at, confirmed_at, updated_at
+        from jxc_payment
+        where id = #{id}
+        for update
+    </select>
+
+    <select id="selectSuccessByOrder" resultMap="PaymentMap">
+        select id, pay_sn, order_id, user_id, amount_fen, status, request_id, purpose,
+               paid_fen, refund_reserved_fen, refunded_fen, version, created_at, confirmed_at, updated_at
+        from jxc_payment
+        where order_id = #{orderId} and status = 'SUCCESS'
+        order by id
+    </select>
+
+    <select id="selectSuccessTopupsByOrder" resultMap="PaymentMap">
+        select id, pay_sn, order_id, user_id, amount_fen, status, request_id, purpose,
+               paid_fen, refund_reserved_fen, refunded_fen, version, created_at, confirmed_at, updated_at
+        from jxc_payment
+        where order_id = #{orderId} and status = 'SUCCESS' and purpose = 'TOPUP'
+        order by id
+    </select>
+
+    <!-- O4 预算占用 CAS：可退余额 = paid_fen - refund_reserved_fen - refunded_fen，必须足够 -->
+    <update id="reserveRefund">
+        update jxc_payment
+        set refund_reserved_fen = refund_reserved_fen + #{amountFen},
+            version = version + 1,
+            updated_at = #{updatedAt}
+        where id = #{id}
+          and status = 'SUCCESS'
+          and paid_fen - refund_reserved_fen - refunded_fen &gt;= #{amountFen}
+    </update>
+
+    <!-- 回执 SUCCESS：占用转已退 -->
+    <update id="commitRefund">
+        update jxc_payment
+        set refunded_fen = refunded_fen + #{amountFen},
+            refund_reserved_fen = refund_reserved_fen - #{amountFen},
+            version = version + 1,
+            updated_at = #{updatedAt}
+        where id = #{id}
+          and refund_reserved_fen &gt;= #{amountFen}
+    </update>
+
+    <!-- 回执 FAILED / 确认失败：释放占用，可退余额恢复 -->
+    <update id="releaseRefund">
+        update jxc_payment
+        set refund_reserved_fen = refund_reserved_fen - #{amountFen},
+            version = version + 1,
+            updated_at = #{updatedAt}
+        where id = #{id}
+          and refund_reserved_fen &gt;= #{amountFen}
+    </update>
+
+</mapper>

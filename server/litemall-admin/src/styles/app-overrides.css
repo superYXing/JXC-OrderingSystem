@@ -1,0 +1,22 @@
+/* 与原型一致的强调色：Element Plus 默认蓝色会出现在分页、选中态上，这里统一改成近黑。 */
+:root {
+  --el-color-primary: #202023;
+  --el-color-primary-light-3: #3b3b40;
+  --el-color-primary-light-5: #6b6b70;
+  --el-color-primary-light-7: #b9b9be;
+  --el-color-primary-light-8: #dcdce0;
+  --el-color-primary-light-9: #f1f2f5;
+  --el-color-primary-dark-2: #101012;
+}
+
+.el-pagination.is-background .el-pager li.is-active {
+  background: #202023;
+}
+
+.el-tabs__item.is-active {
+  color: #202023;
+}
+
+.el-tabs__active-bar {
+  background-color: #202023;
+}

@@ -1,0 +1,69 @@
+{
+  "pages": [
+    "pages/home/index",
+    "pages/menu/index",
+    "pages/orders/index",
+    "pages/mine/index",
+    "pages/product/index",
+    "pages/checkout/index",
+    "pages/service/index",
+    "pages/dev-preview/index"
+  ],
+  "subPackages": [
+    {
+      "root": "packages/address",
+      "pages": [
+        "pages/jxc-address/index"
+      ]
+    }
+  ],
+  "permission": {
+    "scope.userLocation": {
+      "desc": "用于在地图上选择收货地址的位置"
+    }
+  },
+  "requiredPrivateInfos": [
+    "chooseLocation"
+  ],
+  "window": {
+    "backgroundTextStyle": "dark",
+    "navigationBarBackgroundColor": "#FFFFFF",
+    "navigationBarTitleText": "津乡厨",
+    "navigationBarTextStyle": "black",
+    "backgroundColor": "#F7F7F7"
+  },
+  "tabBar": {
+    "color": "#AAAAAA",
+    "selectedColor": "#111111",
+    "backgroundColor": "#FFFFFF",
+    "borderStyle": "white",
+    "list": [
+      {
+        "pagePath": "pages/home/index",
+        "iconPath": "images/tab/home-off.png",
+        "selectedIconPath": "images/tab/home-on.png",
+        "text": "首页"
+      },
+      {
+        "pagePath": "pages/menu/index",
+        "iconPath": "images/tab/menu-off.png",
+        "selectedIconPath": "images/tab/menu-on.png",
+        "text": "点单"
+      },
+      {
+        "pagePath": "pages/orders/index",
+        "iconPath": "images/tab/orders-off.png",
+        "selectedIconPath": "images/tab/orders-on.png",
+        "text": "订单"
+      },
+      {
+        "pagePath": "pages/mine/index",
+        "iconPath": "images/tab/mine-off.png",
+        "selectedIconPath": "images/tab/mine-on.png",
+        "text": "我的"
+      }
+    ]
+  },
+  "sitemapLocation": "sitemap.json",
+  "lazyCodeLoading": "requiredComponents"
+}

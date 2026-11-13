@@ -1,0 +1,27 @@
+.page { box-sizing: border-box; min-height: 100vh; padding: 28rpx 32rpx; background: #f2f2f7; color: #1c1c1e; font-size: 28rpx; }
+.order-type-tabs { display: flex; padding: 6rpx; background: #e5e5ea; border-radius: 20rpx; margin-bottom: 28rpx; }
+.type-tab { flex: 1; min-width: 0; text-align: center; padding: 16rpx 4rpx; font-weight: 600; border-radius: 15rpx; }
+.type-tab.active { background: #fff; }
+.review-order { margin-bottom: 24rpx; padding: 24rpx; background: #fff; border-radius: 24rpx; overflow-wrap: anywhere; }
+.order-head { display: flex; flex-direction: column; gap: 8rpx; }
+.order-status { font-size: 32rpx; font-weight: 600; }
+.order-no, .line-spec, .order-hint, .order-total { color: #636366; font-size: 25rpx; }
+.order-no { word-break: break-all; }
+.order-goods { margin-top: 20rpx; padding-top: 12rpx; border-top: 1px solid #e5e5ea; }
+.order-line, .order-foot { display: flex; justify-content: space-between; gap: 16rpx; }
+.order-line { padding: 10rpx 0; }
+.line-name { min-width: 0; }
+.line-price { flex-shrink: 0; text-align: right; }
+.order-hint { margin-top: 16rpx; }
+.pickup { display: flex; flex-direction: column; align-items: center; gap: 8rpx; padding: 20rpx; border-radius: 16rpx; background: #f2f2f7; }
+.pickup-code { color: #1c1c1e; font-size: 42rpx; letter-spacing: 4rpx; font-weight: 700; }
+.order-foot { flex-wrap: wrap; align-items: center; padding-top: 20rpx; margin-top: 16rpx; border-top: 1px solid #e5e5ea; }
+.order-total-num { color: #1c1c1e; font-size: 32rpx; font-weight: 650; }
+.order-actions { display: flex; flex-wrap: wrap; gap: 12rpx; margin-left: auto; }
+.order-actions:empty { display: none; }
+.order-btn { padding: 14rpx 20rpx; border: 1px solid #e5e5ea; border-radius: 16rpx; }
+.order-btn.primary { background: #1c1c1e; border-color: #1c1c1e; color: #fff; }
+.order-btn.is-off { opacity: 0.4; }
+.orders-empty, .state, .list-end { padding: 56rpx 12rpx; text-align: center; color: #636366; }
+.list-end { padding: 12rpx; font-size: 24rpx; }
+.empty-link { display: inline-block; margin-top: 20rpx; padding: 16rpx 24rpx; color: #1c1c1e; background: #fff; border-radius: 16rpx; }

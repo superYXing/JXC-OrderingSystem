@@ -1,0 +1,77 @@
+<view class="checkout">
+  <scroll-view class="checkout-scroll" scroll-y>
+    <view class="checkout-content">
+      <view wx:if="{{pending}}" class="group recovery">
+        <view class="section-title">上一笔订单待确认</view>
+        <view class="caption">恢复原订单结果后即可继续结算。</view>
+      </view>
+      <block wx:else>
+        <view class="group">
+          <view class="section-title">{{mode === 'delivery' ? '跑腿配送' : '到店自取'}}</view>
+          <view wx:if="{{mode === 'delivery'}}" class="row destination" bindtap="openAddressBook" hover-class="row-pressed">
+            <view class="destination-copy">
+              <view class="destination-name">{{address ? addressText : '选择收货地址'}}</view>
+              <view wx:if="{{address}}" class="caption">{{address.name}}</view>
+            </view>
+            <view class="chevron" />
+          </view>
+          <view wx:else class="destination pickup">
+            <view class="destination-name">{{shop.name}}</view>
+            <view class="caption">{{shop.address}}</view>
+          </view>
+          <view class="row phone-row">
+            <label for="checkout-phone">联系电话</label>
+            <input id="checkout-phone" class="phone-input" type="number" maxlength="11"
+              placeholder="请输入手机号" placeholder-class="placeholder" value="{{phone}}"
+              bindinput="onPhone" disabled="{{submitting || submitted}}" />
+          </view>
+        </view>
+
+        <view wx:if="{{lines.length}}" class="group">
+          <view class="section-title">商品明细</view>
+          <view wx:for="{{lines}}" wx:key="cartId" class="row item">
+            <view class="item-copy">
+              <view class="item-name">{{item.name}}</view>
+              <view class="caption">{{item.spec ? item.spec + ' · ' : ''}}¥{{item.price}} × {{item.number}}</view>
+            </view>
+            <text class="amount">¥{{item.amount}}</text>
+          </view>
+        </view>
+
+        <view wx:if="{{lines.length}}" class="group fees">
+          <view class="section-title">费用明细</view>
+          <view class="row fee"><text>商品金额</text><text class="amount">¥{{goodsTotal}}</text></view>
+          <block wx:if="{{mode === 'delivery'}}">
+            <view class="row fee">
+              <text>配送费</text>
+              <text class="{{freight ? 'amount' : 'caption'}}">{{freight ? '¥' + freight : (loading ? '计算中' : '待确认')}}</text>
+            </view>
+            <view wx:if="{{!address}}" class="caption fee-note">选择收货地址后查看配送费。</view>
+            <view wx:elif="{{quoteHint}}" class="fee-note">
+              <view class="caption">{{quoteHint}}</view>
+              <button class="text-button" bindtap="loadCheckout">重新获取</button>
+            </view>
+          </block>
+        </view>
+
+        <button wx:if="{{mode === 'delivery' && payable}}" class="text-button policy-note"
+          bindtap="showCancellationPolicy">取消订单可能产生配送取消费 ›</button>
+
+        <view wx:if="{{error}}" class="group status">
+          <view class="caption">{{error}}</view>
+          <button class="text-button" bindtap="loadCheckout">重新加载</button>
+        </view>
+        <view wx:elif="{{loading && !lines.length}}" class="status caption">正在加载订单明细…</view>
+      </block>
+    </view>
+  </scroll-view>
+  <view class="checkout-footer">
+    <view wx:if="{{!pending}}" class="total">
+      <view class="caption">应付金额</view>
+      <view class="total-amount">{{payable ? '¥' + payable : '—'}}</view>
+    </view>
+    <button class="submit-button" loading="{{submitting}}"
+      disabled="{{submitting || submitted || (!pending && (loading || error || !payable))}}"
+      bindtap="submit">{{pending ? '恢复订单结果' : (submitted ? '已提交' : '提交订单')}}</button>
+  </view>
+</view>

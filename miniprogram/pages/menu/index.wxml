@@ -1,0 +1,129 @@
+<view class="page">
+  <!-- 店铺头：白底，与原型 #page-menu 一致 -->
+  <view class="shop-header">
+    <view class="shop-top">
+      <view class="shop-title">
+        <van-icon name="shop-o" size="17px" color="#1C1C1E" />
+        <text class="name">{{shop.name}}</text>
+      </view>
+      <view class="mode-switch">
+        <view
+          class="mode-option {{mode === 'pickup' ? 'active' : ''}}"
+          data-mode="pickup"
+          bindtap="onMode"
+        >到店自取</view>
+        <view
+          class="mode-option {{mode === 'delivery' ? 'active' : ''}}"
+          data-mode="delivery"
+          bindtap="onMode"
+        >跑腿配送</view>
+      </view>
+    </view>
+    <view class="shop-distance" bindtap="onLocate">
+      <van-icon name="location-o" size="12px" color="#8E8E93" />
+      <text>{{shop.address}}</text>
+    </view>
+    <view class="shop-notice">
+      <text class="notice-text">商家公告：老汤慢卤，每日现卤现卖</text>
+      <text class="notice-more" bindtap="onNotice">更多⌄</text>
+    </view>
+  </view>
+
+  <!-- 左侧分类栏 + 右侧商品列表 -->
+  <view class="menu-body">
+    <scroll-view class="cates" scroll-y>
+      <view
+        wx:for="{{categories}}"
+        wx:key="id"
+        class="cate {{item.id === activeCategoryId ? 'active' : ''}}"
+        data-id="{{item.id}}"
+        data-name="{{item.name}}"
+        bindtap="switchCategory"
+      >
+        <text class="cate-name">{{item.name}}</text>
+      </view>
+    </scroll-view>
+
+    <scroll-view class="goods-panel" scroll-y>
+      <view class="goods-cate-title">{{activeCategoryName}}</view>
+
+      <view wx:if="{{loading}}" class="state">
+        <van-loading size="20px" color="#111">加载中</van-loading>
+      </view>
+      <system-error wx:elif="{{error}}" bind:retry="reload" />
+      <view wx:elif="{{!goods.length}}" class="state">
+        <van-empty image="search" description="该分类还没有上架商品" />
+      </view>
+
+      <view wx:if="{{!error && !loading}}" class="goods-list">
+        <view class="goods" wx:for="{{goods}}" wx:key="id">
+          <view class="pic" data-index="{{index}}" bindtap="openGoods">
+            <image
+              wx:if="{{item.picUrl}}"
+              class="pic__img"
+              src="{{item.picUrl}}"
+              mode="aspectFill"
+              data-index="{{index}}"
+              data-src="{{item.picUrl}}"
+              binderror="onImageError"
+            />
+            <van-icon wx:else name="photo-o" size="22px" color="#C7C7CC" />
+          </view>
+
+          <view class="info">
+            <view class="gname" data-index="{{index}}" bindtap="openGoods">{{item.name}}</view>
+            <view class="gdesc">{{item.brief || item.unit}}</view>
+            <view class="price-row">
+              <view class="mprice"><text class="mprice-symbol">¥</text>{{item.memberPrice}}</view>
+              <view class="mtag">会员价</view>
+            </view>
+            <view class="goods-bottom">
+              <text class="oprice">¥{{item.listPrice}}</text>
+              <view class="qty-control">
+                <view
+                  class="qty-btn {{item.qty ? '' : 'is-off'}}"
+                  data-index="{{index}}"
+                  data-delta="-1"
+                  bindtap="changeQty"
+                >−</view>
+                <text class="qty-num">{{item.qty}}</text>
+                <view
+                  class="qty-btn plus"
+                  data-index="{{index}}"
+                  data-delta="1"
+                  bindtap="changeQty"
+                >+</view>
+              </view>
+            </view>
+          </view>
+        </view>
+      </view>
+    </scroll-view>
+  </view>
+
+  <!-- 底部购物车栏：白底黑按钮，位于 tabBar 之上 -->
+  <view class="cart-bar">
+    <view class="cart-icon" bindtap="toggleCart">
+      <van-icon name="shopping-cart-o" size="23px" color="#1C1C1E" />
+      <view wx:if="{{cartCount > 0}}" class="cart-count">{{cartCount}}</view>
+    </view>
+    <view class="cart-total">¥{{cartTotal}}</view>
+    <view class="checkout-btn {{cartCount > 0 || hasPendingOrder ? '' : 'is-off'}}" bindtap="onCheckout">{{hasPendingOrder ? '恢复订单' : '去结算'}}</view>
+  </view>
+
+  <!-- 已选商品抽屉 -->
+  <van-popup show="{{cartVisible}}" position="bottom" round custom-class="cart-drawer" bind:close="toggleCart">
+    <view class="drawer-head">
+      <text>已选商品</text>
+      <text class="drawer-clear" bindtap="clearCart">清空</text>
+    </view>
+    <scroll-view class="drawer-body" scroll-y>
+      <view class="drawer-item" wx:for="{{cartList}}" wx:key="id">
+        <text class="drawer-name">{{item.goodsName}}</text>
+        <text class="drawer-qty">× {{item.number}}</text>
+        <text class="drawer-price">¥{{item.amount}}</text>
+      </view>
+      <view wx:if="{{!cartList.length}}" class="drawer-empty">购物车还是空的</view>
+    </scroll-view>
+  </van-popup>
+</view>

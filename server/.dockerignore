@@ -1,0 +1,16 @@
+# 构建镜像时排除的内容：源码、前端工程、本地环境与产物
+**/src
+**/node_modules
+server/litemall-admin
+server/litemall-all-war
+infra
+docs
+scripts
+miniprogram
+**/target/*
+!litemall-all/target/litemall-all-0.1.0-exec.jar
+server/litemall-all/target/classes
+server/litemall-all/target/maven-*
+server/litemall-all/target/generated-*
+*.log
+*.local.yml

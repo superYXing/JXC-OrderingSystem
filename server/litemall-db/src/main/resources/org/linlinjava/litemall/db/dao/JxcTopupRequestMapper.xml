@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.linlinjava.litemall.db.dao.JxcTopupRequestMapper">
+
+    <sql id="allColumns">
+        id, order_id, reason, amount_fen, status, payment_id, expires_at, version, created_at, updated_at
+    </sql>
+
+    <resultMap id="topupMap" type="org.linlinjava.litemall.db.domain.JxcTopupRequest">
+        <id column="id" property="id"/>
+        <result column="order_id" property="orderId"/>
+        <result column="reason" property="reason"/>
+        <result column="amount_fen" property="amountFen"/>
+        <result column="status" property="status"/>
+        <result column="payment_id" property="paymentId"/>
+        <result column="expires_at" property="expiresAt"/>
+        <result column="version" property="version"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <insert id="insert">
+        INSERT INTO jxc_topup_request (<include refid="allColumns"/>)
+        VALUES (#{id}, #{orderId}, #{reason}, #{amountFen}, #{status}, #{paymentId},
+                #{expiresAt}, #{version}, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="findById" resultMap="topupMap">
+        SELECT <include refid="allColumns"/> FROM jxc_topup_request WHERE id = #{id}
+    </select>
+
+    <select id="selectWaitPayByOrder" resultMap="topupMap">
+        SELECT <include refid="allColumns"/> FROM jxc_topup_request
+        WHERE order_id = #{orderId} AND status = 'WAIT_PAY' ORDER BY id DESC LIMIT 1
+    </select>
+
+    <update id="markStatus">
+        UPDATE jxc_topup_request
+        SET status = #{status},
+            payment_id = COALESCE(#{paymentId}, payment_id),
+            version = version + 1, updated_at = #{updatedAt}
+        WHERE id = #{id}
+    </update>
+</mapper>

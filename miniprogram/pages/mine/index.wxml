@@ -1,0 +1,66 @@
+<view class="page">
+  <!-- 用户信息头部 -->
+  <view class="mine-head">
+    <view>
+      <view class="mine-welcome">欢迎回来</view>
+      <view class="mine-name">{{nickname}}</view>
+    </view>
+    <view class="mine-avatar">津</view>
+  </view>
+
+  <block wx:if="{{!error}}">
+  <view class="member-card {{member ? 'vip' : ''}}" bindtap="openActivate">
+    <view wx:if="{{member}}" class="member-seal" aria-hidden="true">津</view>
+    <view class="member-card-content">
+      <view class="member-card-top">
+        <text class="member-brand">津乡厨会员</text>
+        <text wx:if="{{member}}" class="member-status">已激活</text>
+      </view>
+      <block wx:if="{{member}}">
+        <view class="member-benefit"><text class="member-rate">8.8</text><text class="member-unit">折</text></view>
+        <text class="member-caption">{{expiresOn ? '有效期至 ' + expiresOn : '永久有效'}}</text>
+      </block>
+      <view wx:else class="member-card-bottom">
+        <text class="member-title">{{statusText}}</text>
+        <view class="member-action"><text>{{actionText}}</text><view class="member-chevron" /></view>
+      </view>
+    </view>
+  </view>
+
+  <!-- 功能入口 -->
+  <van-grid column-num="4" border="{{false}}" clickable custom-class="service-grid">
+    <van-grid-item icon="location-o" text="我的地址" bind:click="onAddress" />
+    <van-grid-item icon="orders-o" text="我的订单" bind:click="onOrders" />
+    <van-grid-item icon="gold-coin-o" text="会员激活" bind:click="openActivate" />
+    <van-grid-item icon="service-o" text="联系客服" bind:click="onService" />
+  </van-grid>
+
+  </block>
+  <system-error wx:if="{{error}}" bind:retry="loadProfile" />
+
+  <!-- 激活弹窗：与原型 member-modal 一致 -->
+  <van-popup
+    show="{{modalVisible}}"
+    position="center"
+    round
+    custom-class="member-modal"
+    bind:close="closeActivate"
+  >
+    <view class="member-modal-icon">津</view>
+    <view class="member-modal-title">激活津乡厨会员</view>
+    <view class="member-modal-label">激活码</view>
+    <van-field
+      value="{{code}}"
+      placeholder="请输入激活码"
+      border="{{false}}"
+      custom-class="member-code-input"
+      bind:change="onCodeInput"
+    />
+    <view class="member-code-error">{{codeError}}</view>
+    <view class="member-demo-code">激活码向店家索取，一码可给多位顾客使用</view>
+    <view class="member-activate-btn {{submitting ? 'is-busy' : ''}}" bindtap="activate">
+      {{submitting ? '激活中…' : '立即激活'}}
+    </view>
+    <view class="member-cancel-btn" bindtap="closeActivate">暂不激活</view>
+  </van-popup>
+</view>

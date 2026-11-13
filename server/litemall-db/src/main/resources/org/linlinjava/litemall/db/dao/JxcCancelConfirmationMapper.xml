@@ -1,0 +1,49 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.linlinjava.litemall.db.dao.JxcCancelConfirmationMapper">
+
+    <sql id="allColumns">
+        id, order_id, cancel_fee_fen, refundable_fen, quote_fingerprint, status,
+        expires_at, confirmed_at, version, created_at, updated_at
+    </sql>
+
+    <resultMap id="confirmMap" type="org.linlinjava.litemall.db.domain.JxcCancelConfirmation">
+        <id column="id" property="id"/>
+        <result column="order_id" property="orderId"/>
+        <result column="cancel_fee_fen" property="cancelFeeFen"/>
+        <result column="refundable_fen" property="refundableFen"/>
+        <result column="quote_fingerprint" property="quoteFingerprint"/>
+        <result column="status" property="status"/>
+        <result column="expires_at" property="expiresAt"/>
+        <result column="confirmed_at" property="confirmedAt"/>
+        <result column="version" property="version"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <insert id="insert" useGeneratedKeys="true" keyProperty="id">
+        INSERT INTO jxc_cancel_confirmation (order_id, cancel_fee_fen, refundable_fen, quote_fingerprint,
+            status, expires_at, confirmed_at, version, created_at, updated_at)
+        VALUES (#{orderId}, #{cancelFeeFen}, #{refundableFen}, #{quoteFingerprint},
+            #{status}, #{expiresAt}, #{confirmedAt}, #{version}, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="findById" resultMap="confirmMap">
+        SELECT <include refid="allColumns"/> FROM jxc_cancel_confirmation WHERE id = #{id}
+    </select>
+
+    <select id="selectWaitCustomerByOrder" resultMap="confirmMap">
+        SELECT <include refid="allColumns"/> FROM jxc_cancel_confirmation
+        WHERE order_id = #{orderId} AND status = 'WAIT_CUSTOMER' ORDER BY id DESC LIMIT 1
+    </select>
+
+    <update id="staleWaiting">
+        UPDATE jxc_cancel_confirmation SET status = 'STALE', updated_at = #{updatedAt}
+        WHERE order_id = #{orderId} AND status = 'WAIT_CUSTOMER'
+    </update>
+
+    <update id="markConfirmed">
+        UPDATE jxc_cancel_confirmation SET status = 'CONFIRMED', confirmed_at = #{confirmedAt},
+            updated_at = #{updatedAt} WHERE id = #{id} AND status = 'WAIT_CUSTOMER'
+    </update>
+</mapper>

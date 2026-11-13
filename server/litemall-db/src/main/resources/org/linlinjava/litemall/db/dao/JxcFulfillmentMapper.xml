@@ -1,0 +1,108 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.linlinjava.litemall.db.dao.JxcFulfillmentMapper">
+
+    <resultMap id="FulfillmentMap" type="org.linlinjava.litemall.db.domain.JxcOrderFulfillment">
+        <id column="id" property="id"/>
+        <result column="order_id" property="orderId"/>
+        <result column="state" property="state"/>
+        <result column="pickup_code" property="pickupCode"/>
+        <result column="accept_at" property="acceptAt"/>
+        <result column="accept_actor" property="acceptActor"/>
+        <result column="accept_request_id" property="acceptRequestId"/>
+        <result column="ready_at" property="readyAt"/>
+        <result column="ready_actor" property="readyActor"/>
+        <result column="ready_request_id" property="readyRequestId"/>
+        <result column="picked_at" property="pickedAt"/>
+        <result column="picked_actor" property="pickedActor"/>
+        <result column="mode" property="mode"/>
+        <result column="stock_state" property="stockState"/>
+        <result column="request_fingerprint" property="requestFingerprint"/>
+        <result column="version" property="version"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <sql id="cols">
+        id, order_id, state, pickup_code, accept_at, accept_actor, accept_request_id,
+        ready_at, ready_actor, ready_request_id, picked_at, picked_actor, mode, stock_state,
+        request_fingerprint, version, created_at, updated_at
+    </sql>
+
+    <insert id="insert" parameterType="org.linlinjava.litemall.db.domain.JxcOrderFulfillment"
+            useGeneratedKeys="true" keyProperty="id">
+        insert into jxc_order_fulfillment
+            (order_id, state, pickup_code, accept_at, accept_actor, accept_request_id,
+             mode, stock_state, request_fingerprint, version, created_at, updated_at)
+        values
+            (#{orderId}, #{state}, #{pickupCode}, #{acceptAt}, #{acceptActor}, #{acceptRequestId},
+             <choose><when test="mode != null">#{mode}</when><otherwise>'PICKUP'</otherwise></choose>,
+             #{stockState}, #{requestFingerprint}, 0, #{createdAt}, #{updatedAt})
+    </insert>
+
+    <select id="selectByOrderId" resultMap="FulfillmentMap">
+        select <include refid="cols"/>
+        from jxc_order_fulfillment
+        where order_id = #{orderId}
+    </select>
+
+    <!-- 当前读：并发接单输家回查认领方已提交的行 -->
+    <select id="selectByOrderIdForUpdate" resultMap="FulfillmentMap">
+        select <include refid="cols"/>
+        from jxc_order_fulfillment
+        where order_id = #{orderId}
+        for update
+    </select>
+
+    <select id="selectByOrderIds" resultType="java.util.HashMap">
+        select order_id as orderId, state, pickup_code as pickupCode
+        from jxc_order_fulfillment
+        where order_id in
+        <foreach collection="ids" item="item" open="(" separator="," close=")">#{item}</foreach>
+    </select>
+
+    <!-- 备好 CAS：ACCEPTED→READY，version 乐观锁，迁移后 version+1 -->
+    <update id="markReady">
+        update jxc_order_fulfillment
+        set state = 'READY',
+            ready_at = #{readyAt},
+            ready_actor = #{actor},
+            ready_request_id = #{requestId},
+            version = version + 1,
+            updated_at = #{readyAt}
+        where order_id = #{orderId}
+          and state = 'ACCEPTED'
+          and version = #{version}
+    </update>
+
+    <!-- 取餐 CAS：READY→PICKED_UP -->
+    <update id="markPicked">
+        update jxc_order_fulfillment
+        set state = 'PICKED_UP',
+            picked_at = #{pickedAt},
+            picked_actor = #{actor},
+            version = version + 1,
+            updated_at = #{pickedAt}
+        where order_id = #{orderId}
+          and state = 'READY'
+    </update>
+
+    <!-- O4：退款到账后取消 CAS：ACCEPTED/READY → CANCELLED -->
+    <update id="markCancelled">
+        update jxc_order_fulfillment
+        set state = 'CANCELLED',
+            version = version + 1,
+            updated_at = #{cancelledAt}
+        where order_id = #{orderId}
+          and state in ('ACCEPTED', 'READY')
+    </update>
+
+    <!-- O4：转自取后模式修正 -->
+    <update id="markModePickup">
+        update jxc_order_fulfillment
+        set mode = 'PICKUP',
+            updated_at = #{updatedAt}
+        where order_id = #{orderId}
+    </update>
+
+</mapper>

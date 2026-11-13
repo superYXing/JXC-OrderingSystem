@@ -1,0 +1,1 @@
+<view class="system-error" role="alert"><image class="system-error-art" src="/images/system-error.svg" mode="aspectFit" /><view class="system-error-title">系统偷懒了，请联系管理员</view><button wx:if="{{retry}}" class="system-error-retry" bindtap="onRetry">重新加载</button></view>

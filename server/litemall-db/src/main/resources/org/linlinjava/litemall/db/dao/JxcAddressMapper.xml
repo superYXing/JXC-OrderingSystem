@@ -1,0 +1,44 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.linlinjava.litemall.db.dao.JxcAddressMapper">
+  <!-- M1 地址地图选点：只写 litemall_address 的 4 个可空地点列，不碰生成 mapper 管的基础字段 -->
+
+  <update id="upsertLocation">
+    update litemall_address
+    set location_name    = #{locationName,jdbcType=VARCHAR},
+        location_address = #{locationAddress,jdbcType=VARCHAR},
+        latitude         = #{latitude,jdbcType=DECIMAL},
+        longitude        = #{longitude,jdbcType=DECIMAL},
+        update_time      = now()
+    where id = #{addressId,jdbcType=INTEGER} and deleted = 0
+  </update>
+
+  <update id="clearLocation">
+    update litemall_address
+    set location_name    = null,
+        location_address = null,
+        latitude         = null,
+        longitude        = null,
+        update_time      = now()
+    where id = #{addressId,jdbcType=INTEGER} and deleted = 0
+  </update>
+
+  <resultMap id="LocationRowMap" type="org.linlinjava.litemall.db.domain.JxcAddressLocationRow">
+    <id column="id" jdbcType="INTEGER" property="addressId" />
+    <result column="location_name" jdbcType="VARCHAR" property="locationName" />
+    <result column="location_address" jdbcType="VARCHAR" property="locationAddress" />
+    <result column="latitude" jdbcType="DECIMAL" property="latitude" />
+    <result column="longitude" jdbcType="DECIMAL" property="longitude" />
+  </resultMap>
+
+  <select id="selectLocationsByAddressIds" resultMap="LocationRowMap">
+    select id, location_name, location_address, latitude, longitude
+    from litemall_address
+    where deleted = 0
+      and (location_name is not null or latitude is not null)
+      and id in
+    <foreach collection="addressIds" item="item" open="(" separator="," close=")">
+      #{item}
+    </foreach>
+  </select>
+</mapper>

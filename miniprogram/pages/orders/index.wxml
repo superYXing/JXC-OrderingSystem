@@ -1,0 +1,65 @@
+<view class="page">
+
+  <view class="order-type-tabs">
+    <text
+      wx:for="{{tabs}}"
+      wx:key="id"
+      class="type-tab {{activeTab === item.id ? 'active' : ''}}"
+      data-index="{{index}}"
+      bindtap="switchTab"
+    >{{item.label}}</text>
+  </view>
+
+  <view wx:if="{{loading && !orders.length}}" class="state">
+    <van-loading size="20px" color="#111">加载中</van-loading>
+  </view>
+
+  <view wx:elif="{{needLogin}}" class="orders-empty">
+    <view>登录后查看自己的订单</view>
+  </view>
+
+  <system-error wx:elif="{{error}}" bind:retry="retryLoad" />
+
+  <block wx:else>
+    <view wx:if="{{!orders.length}}" class="orders-empty">
+      <view>{{activeTab === 'pickup' ? '暂无到店自取订单' : (activeTab === 'delivery' ? '暂无跑腿配送订单' : '暂无订单，去点些喜欢的熟食')}}</view>
+      <view class="empty-link" bindtap="goMenu">去点单</view>
+    </view>
+
+    <view class="order-list">
+      <view class="review-order" wx:for="{{orders}}" wx:key="id">
+        <view class="order-head">
+          <text class="order-status {{item.unpaid ? 'is-unpaid' : ''}}">{{item.statusText}}</text>
+          <text class="order-no">订单号 {{item.orderSn}}</text>
+        </view>
+
+        <view class="order-goods">
+          <view class="order-line" wx:for="{{item.goods}}" wx:for-item="g" wx:key="name">
+            <text class="line-name">{{g.name}}<text wx:if="{{g.spec}}" class="line-spec"> {{g.spec}}</text> ×{{g.number}}</text>
+            <text class="line-price">¥{{g.price}}</text>
+          </view>
+        </view>
+
+        <view wx:if="{{item.unpaid}}" class="order-hint">待付款{{item.payDeadlineText ? ' · ' + item.payDeadlineText + ' 前' : ' · 付款期限以服务端为准'}}</view>
+        <view wx:elif="{{item.refundState === 'REVIEW_PENDING'}}" class="order-hint">退款申请审核中，商家驳回后可重新申请</view>
+        <view wx:elif="{{item.refundState === 'REFUNDING'}}" class="order-hint">退款处理中，到账以服务端回执为准</view>
+        <view wx:elif="{{item.refundState === 'REFUNDED'}}" class="order-hint">退款已完成，金额原路退回</view>
+        <view wx:elif="{{item.pickupState === 'READY'}}" class="order-hint pickup"><text>可以取餐</text><text class="pickup-code">{{item.pickupCode}}</text><text>到店出示给店员</text></view>
+        <view wx:elif="{{item.pickupState === 'ACCEPTED'}}" class="order-hint pickup"><text>备餐中</text><text class="pickup-code">{{item.pickupCode}}</text><text>备好后可到店取餐</text></view>
+
+        <view class="order-foot">
+          <text class="order-total">{{item.unpaid ? '待付' : '订单金额'}} <text class="order-total-num">¥{{item.total}}</text></text>
+          <view class="order-actions">
+            <view wx:if="{{item.canSubscribe}}" class="order-btn {{item.noticeState === 'SUBSCRIBED' ? 'is-off' : ''}}" data-index="{{index}}" bindtap="onSubscribeNotice">{{item.noticeState === 'SUBSCRIBED' ? '已订阅取餐提醒' : (item.noticeState === 'PENDING' ? '登记中…' : '提醒我取餐')}}</view>
+            <view wx:if="{{item.canCancel}}" class="order-btn" data-index="{{index}}" bindtap="onCancel">取消订单</view>
+            <view wx:if="{{item.canPay}}" class="order-btn primary" data-index="{{index}}" bindtap="onPay">去支付</view>
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <view wx:if="{{orders.length && finished}}" class="list-end">没有更多了</view>
+  </block>
+</view>
+
+

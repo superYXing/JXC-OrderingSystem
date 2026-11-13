@@ -1,0 +1,15 @@
+<!-- 首页：整张品牌海报 + 三处热区（到店自取 / 跑腿配送 / 添加客服） -->
+<view class="poster-wrap {{posterError ? 'has-system-error' : ''}}">
+  <image
+    wx:if="{{!posterError}}"
+    class="poster"
+    src="/images/home-poster.jpg"
+    mode="scaleToFill"
+    binderror="onPosterError"
+  />
+  <system-error wx:else retry="{{false}}" />
+
+  <view wx:if="{{!posterError}}" class="hotspot hs-pickup" hover-class="hs-hover" bindtap="onPickup" aria-label="到店自取" />
+  <view wx:if="{{!posterError}}" class="hotspot hs-delivery" hover-class="hs-hover" bindtap="onDelivery" aria-label="跑腿配送" />
+  <view style="position: absolute; left: 19rpx; top: 899rpx" wx:if="{{!posterError}}" class="hotspot hs-service" hover-class="hs-hover" bindtap="onService" aria-label="添加客服" />
+</view>

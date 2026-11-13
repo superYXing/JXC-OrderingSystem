@@ -1,0 +1,65 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.linlinjava.litemall.db.dao.JxcDeliveryQuoteMapper">
+
+    <sql id="allColumns">
+        id, user_id, address_id, address_fingerprint, cart_fingerprint, amount_fen,
+        provider, environment, status, request_id, expires_at, created_at, updated_at
+    </sql>
+
+    <sql id="allValues">
+        #{id}, #{userId}, #{addressId}, #{addressFingerprint}, #{cartFingerprint}, #{amountFen},
+        #{provider}, #{environment}, #{status}, #{requestId}, #{expiresAt}, #{createdAt}, #{updatedAt}
+    </sql>
+
+    <resultMap id="quoteMap" type="org.linlinjava.litemall.db.domain.JxcDeliveryQuote">
+        <id column="id" property="id"/>
+        <result column="user_id" property="userId"/>
+        <result column="address_id" property="addressId"/>
+        <result column="address_fingerprint" property="addressFingerprint"/>
+        <result column="cart_fingerprint" property="cartFingerprint"/>
+        <result column="amount_fen" property="amountFen"/>
+        <result column="provider" property="provider"/>
+        <result column="environment" property="environment"/>
+        <result column="status" property="status"/>
+        <result column="request_id" property="requestId"/>
+        <result column="expires_at" property="expiresAt"/>
+        <result column="created_at" property="createdAt"/>
+        <result column="updated_at" property="updatedAt"/>
+    </resultMap>
+
+    <insert id="insert">
+        INSERT INTO jxc_delivery_quote (<include refid="allColumns"/>)
+        VALUES (<include refid="allValues"/>)
+    </insert>
+
+    <select id="findById" resultMap="quoteMap">
+        SELECT <include refid="allColumns"/> FROM jxc_delivery_quote WHERE id = #{id}
+    </select>
+
+    <select id="selectLatestValid" resultMap="quoteMap">
+        SELECT <include refid="allColumns"/> FROM jxc_delivery_quote
+        WHERE user_id = #{userId} ORDER BY created_at DESC, id DESC LIMIT 1
+    </select>
+
+    <select id="findByIdForUpdate" resultMap="quoteMap">
+        SELECT <include refid="allColumns"/> FROM jxc_delivery_quote WHERE id = #{id} FOR UPDATE
+    </select>
+
+    <update id="markUsed">
+        UPDATE jxc_delivery_quote SET status = 'USED', updated_at = #{updatedAt}
+        WHERE id = #{id} AND status = 'VALID'
+    </update>
+
+    <update id="markStatus">
+        UPDATE jxc_delivery_quote SET status = #{status}, updated_at = #{updatedAt}
+        WHERE id = #{id}
+    </update>
+
+    <update id="expireValidByFingerprint">
+        UPDATE jxc_delivery_quote SET status = 'EXPIRED', updated_at = #{updatedAt}
+        WHERE user_id = #{userId} AND status = 'VALID'
+          AND address_fingerprint = #{addressFingerprint}
+          AND cart_fingerprint = #{cartFingerprint}
+    </update>
+</mapper>

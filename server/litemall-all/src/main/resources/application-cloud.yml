@@ -1,0 +1,35 @@
+# 微信云托管运行配置（生产/预发）
+#
+# 启用方式：--spring.profiles.active=db,core,admin,wx,cloud
+# 所有敏感项来自云托管环境变量，不写入仓库：
+#   PORT              云托管注入的监听端口
+#   JXC_DB_URL        jdbc:mysql://<内网地址>:3306/litemall?...&useSSL=false
+#   JXC_DB_USER / JXC_DB_PASSWORD
+#   JXC_UPLOAD_DIR    图片等本地存储目录（对象存储接入前先落到挂载盘）
+server:
+  port: ${PORT:18080}
+
+spring:
+  datasource:
+    druid:
+      url: ${JXC_DB_URL}
+      username: ${JXC_DB_USER}
+      password: ${JXC_DB_PASSWORD}
+      initial-size: 5
+      max-active: 20
+      min-idle: 5
+      max-wait: 60000
+
+# 支付模拟开关：云端默认关闭（不配即 false，/wx/order/pay/confirm 返回 9030）。
+# 只有演示环境才在云托管控制台把 JXC_PAY_MOCK 设为 true；这里显式绑定变量，
+# 否则环境变量不会被读到，改了也不生效。
+jxc:
+  pay:
+    mock-enabled: ${JXC_PAY_MOCK:false}
+
+# 云托管按请求量伸缩，定时任务在多实例下会重复执行：
+# 先在单实例范围保留，扩到多实例前需要把订单超时等任务挪到分布式调度。
+logging:
+  level:
+    root: INFO
+    org.linlinjava.litemall: INFO

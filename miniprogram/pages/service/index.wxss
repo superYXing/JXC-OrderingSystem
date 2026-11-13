@@ -1,0 +1,55 @@
+/* 添加客服：整图铺满，热区沿用原型 #svc-btn / #svc-qr 的百分比 */
+page {
+  background: #FDE7D2;
+  height: 100%;
+  overflow: hidden;
+}
+
+.service-page {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  background: #FDE7D2;
+  overflow: hidden;
+}
+
+.svc-art {
+  display: block;
+  width: 100%;
+  height: 100%;
+}
+
+.svc-fallback {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  height: 100%;
+  font-size: 34rpx;
+  color: #8A5A2B;
+}
+
+.hotspot {
+  position: absolute;
+  border-radius: 52rpx;
+  background: transparent;
+}
+
+.svc-hover {
+  background: rgba(181, 43, 37, 0.08);
+}
+
+.svc-btn {
+  left: 7%;
+  top: 78.4%;
+  width: 86%;
+  height: 7.4%;
+}
+
+.svc-qr {
+  left: 47%;
+  top: 30%;
+  width: 40%;
+  height: 22%;
+}
+
+.has-system-error{background:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh}.has-system-error system-error{width:100%;}

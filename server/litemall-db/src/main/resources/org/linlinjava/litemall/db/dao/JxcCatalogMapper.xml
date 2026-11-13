@@ -1,0 +1,120 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "http://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<!--
+  本项目自定义目录 SQL。不修改 MyBatis 生成文件；
+  依赖增量迁移 server/litemall-db/sql/jxc/V001__catalog_guard_version.sql。
+-->
+<mapper namespace="org.linlinjava.litemall.db.dao.JxcCatalogMapper">
+
+  <!-- 单店目录写锁：必须在事务内使用，锁顺序 guard → goods → SKU -->
+  <select id="lockCatalogGuard" resultType="java.lang.Integer">
+    select id from jxc_catalog_guard where id = 1 for update
+  </select>
+
+
+  <!-- 商品行锁：锁顺序 guard → goods → SKU -->
+  <select id="lockGoods" resultType="java.lang.Integer">
+    select id from litemall_goods where id = #{goodsId} for update
+  </select>
+
+  <!-- SKU 行锁：按 id 升序，避免不同事务加锁顺序不一致导致死锁 -->
+  <select id="lockSkuStocks" resultType="org.linlinjava.litemall.db.domain.JxcSkuStock">
+    select id, `number`
+    from litemall_goods_product
+    where goods_id = #{goodsId} and deleted = 0
+    order by id asc
+    for update
+  </select>
+
+  <select id="findSkuOwnerGoodsId" resultType="java.lang.Integer">
+    select goods_id from litemall_goods_product where id = #{skuId}
+  </select>
+
+  <select id="countActiveSkus" resultType="int">
+    select count(*) from litemall_goods_product where goods_id = #{goodsId} and deleted = 0
+  </select>
+
+  <update id="updateSkuBasic">
+    update litemall_goods_product
+    set price = #{price},
+        `number` = #{number},
+        url = #{url},
+        update_time = now()
+    where id = #{skuId} and goods_id = #{goodsId} and deleted = 0
+  </update>
+
+  <update id="logicalDeleteSku">
+    update litemall_goods_product
+    set deleted = 1, update_time = now()
+    where id = #{skuId} and goods_id = #{goodsId} and deleted = 0
+  </update>
+
+  <select id="readGoodsVersion" resultType="java.lang.Integer">
+    select jxc_version from litemall_goods where id = #{goodsId}
+  </select>
+
+  <update id="updateGoodsVersion">
+    update litemall_goods
+    set jxc_version = jxc_version + 1
+    where id = #{goodsId} and jxc_version = #{expectedVersion}
+  </update>
+
+  <select id="countActiveCategoryByName" resultType="int">
+    select count(*)
+    from litemall_category
+    where deleted = 0 and pid = 0 and name = #{name}
+    <if test="excludeId != null">
+      and id &lt;&gt; #{excludeId}
+    </if>
+  </select>
+
+  <select id="countActiveGoodsByCategory" resultType="int">
+    select count(*)
+    from litemall_goods
+    where deleted = 0 and category_id = #{categoryId}
+  </select>
+
+  <select id="countActiveCategory" resultType="int">
+    select count(*)
+    from litemall_category
+    where deleted = 0 and id = #{categoryId}
+  </select>
+
+  <select id="listActiveCategories" resultType="org.linlinjava.litemall.db.domain.JxcCategoryRow">
+    select id,
+           name,
+           keywords,
+           `desc`             as `desc`,
+           icon_url           as iconUrl,
+           pic_url            as picUrl,
+           level,
+           pid,
+           sort_order         as sortOrder
+    from litemall_category
+    where deleted = 0
+    order by sort_order asc, id asc
+  </select>
+
+  <insert id="insertL1Category" parameterType="org.linlinjava.litemall.db.domain.LitemallCategory"
+          useGeneratedKeys="true" keyProperty="id">
+    insert into litemall_category (name, keywords, `desc`, pid, icon_url, pic_url, level, sort_order,
+                                   add_time, update_time, deleted)
+    values (#{name}, #{keywords}, #{desc}, 0, #{iconUrl}, #{picUrl}, 'L1', #{sortOrder}, now(), now(), 0)
+  </insert>
+
+  <update id="updateCategoryBasic">
+    update litemall_category
+    <set>
+      name = #{name},
+      icon_url = #{iconUrl},
+      <if test="sortOrder != null">
+        sort_order = #{sortOrder},
+      </if>
+      level = 'L1',
+      pid = 0,
+      update_time = now()
+    </set>
+    where id = #{id} and deleted = 0
+  </update>
+
+</mapper>

@@ -1,0 +1,77 @@
+<!-- 商品详情：单窗口滚动，操作区跟随内容末尾（不用绝对定位遮挡长图） -->
+<scroll-view class="product-scroll" scroll-y enable-back-to-top>
+  <view wx:if="{{loading}}" class="state">
+    <van-loading size="20px" color="#111">加载中</van-loading>
+  </view>
+
+  <system-error wx:elif="{{error}}" bind:retry="load" />
+
+  <block wx:else>
+    <!-- 商品图：多图横向滑动；失败走商品图片占位 -->
+    <view class="product-hero">
+      <swiper wx:if="{{gallery.length > 1}}" class="hero-swiper" circular bindchange="onSwiper">
+        <swiper-item wx:for="{{gallery}}" wx:key="index">
+          <image class="hero-img" src="{{item}}" mode="aspectFill" data-index="{{index}}" data-src="{{item}}" binderror="onImageError" bindtap="previewGallery" />
+        </swiper-item>
+      </swiper>
+      <image wx:else class="hero-img" src="{{gallery[0]}}" data-index="0" data-src="{{gallery[0]}}" mode="aspectFill" binderror="onImageError" bindtap="previewGallery" />
+    </view>
+
+    <view class="product-summary">
+      <view class="product-name">{{name}}</view>
+      <view class="product-price-line">
+        <view class="product-member-price"><text class="symbol">¥</text>{{memberPrice}}</view>
+        <view class="product-member-tag">会员价</view>
+      </view>
+      <view class="product-buy-row">
+        <view class="product-original">普通价 <text class="original-num">¥{{listPrice}}</text> / {{current.label}}</view>
+        <view class="product-qty">
+          <view class="qty-btn {{qty ? '' : 'is-off'}}" data-delta="-1" bindtap="changeQty">−</view>
+          <text class="qty-num">{{qty}}</text>
+          <view class="qty-btn plus" data-delta="1" bindtap="changeQty">+</view>
+        </view>
+      </view>
+    </view>
+
+    <!-- 规格选择：沿用原型 .review-spec select 的白底细边样式 -->
+    <view class="spec-section">
+      <view class="spec-label">规格</view>
+      <picker mode="selector" range="{{products}}" range-key="label" value="{{productIndex}}" bindchange="onSpecChange">
+        <view class="spec-select">
+          <text class="spec-text">{{current.label}} · ¥{{memberPrice}}</text>
+          <text wx:if="{{stock <= 0}}" class="spec-soldout">售罄</text>
+          <van-icon name="arrow-down" size="12px" color="#8E8E93" />
+        </view>
+      </picker>
+    </view>
+
+    <view class="product-detail-section">
+      <view class="product-detail-title">商品详情</view>
+      <view wx:if="{{brief}}" class="product-detail-text">{{brief}}</view>
+      <block wx:for="{{detailBlocks}}" wx:key="index">
+        <image wx:if="{{item.src}}" class="product-detail-image" src="{{item.src}}" mode="widthFix"
+          data-index="{{index}}" data-src="{{item.src}}" binderror="onDetailImageError" />
+        <rich-text wx:else class="product-detail-html" nodes="{{item.html}}" />
+      </block>
+      <view wx:if="{{!brief && !detailBlocks.length}}" class="product-detail-text">商家暂未补充图文介绍。</view>
+    </view>
+
+    <!-- 操作区：跟随内容末尾，底部留出设备安全区 -->
+    <view class="product-actionbar">
+      <view class="product-action" bindtap="goHome">
+        <van-icon name="wap-home-o" size="22px" color="#555555" />
+        <text>首页</text>
+      </view>
+      <button class="product-action action-share" open-type="share">
+        <van-icon name="share-o" size="22px" color="#555555" />
+        <text>分享</text>
+      </button>
+      <view class="product-action" bindtap="goCart">
+        <van-icon name="shopping-cart-o" size="22px" color="#555555" />
+        <text>购物车</text>
+        <view wx:if="{{cartCount > 0}}" class="product-cart-count">{{cartCount}}</view>
+      </view>
+      <view class="product-checkout-btn {{cartCount ? '' : 'is-off'}}" bindtap="goCheckout">去结算</view>
+    </view>
+  </block>
+</scroll-view>
