@@ -1,4 +1,5 @@
 const CONFIG = require('../config.js')
+const { ensureCloudInitialized } = require('./jxc-cloud')
 
 /** Local storage URLs must follow the API host used by the phone preview.
  * Keep production/CDN URLs and packaged image paths unchanged.
@@ -49,13 +50,18 @@ function cacheImage(url, cloud, origin) {
         fail(error) { console.warn('[jxc-media] image request failed', error.errMsg); finish(url) }
       }
       if (cloud) {
-        wx.cloud.callContainer({
-          config: { env: cloud.env }, path: url.slice(origin.length), method: 'GET',
-          header: { 'X-WX-SERVICE': cloud.service }, responseType: 'arraybuffer', ...callbacks
-        })
-      } else {
-        wx.request({ url, responseType: 'arraybuffer', timeout: 10000, ...callbacks })
+        try {
+          ensureCloudInitialized()
+          wx.cloud.callContainer({
+            config: { env: cloud.env }, path: url.slice(origin.length), method: 'GET',
+            header: { 'X-WX-SERVICE': cloud.service }, responseType: 'arraybuffer', ...callbacks
+          })
+          return
+        } catch (error) {
+          console.warn('[jxc-media] 云托管取图启动失败，回落 HTTPS：', error.errMsg || error.message)
+        }
       }
+      wx.request({ url, responseType: 'arraybuffer', timeout: 10000, ...callbacks })
       function finish(value) {
         if (value === url) pendingImages.delete(url)
         resolve(value); done()

@@ -15,6 +15,7 @@ Page({
     address: null,
     addressText: '',
     phone: '',
+    message: '',
     lines: [],
     goodsTotal: '',
     freight: '',
@@ -44,10 +45,14 @@ Page({
     this.setData({ phone: e.detail.value })
   },
 
+  onMessage(e) {
+    this.setData({ message: e.detail.value })
+  },
+
   showCancellationPolicy() {
     wx.showModal({
-      title: '配送取消费用',
-      content: '取消订单可能产生配送取消费。实际费用会在取消时展示，请核对后确认。',
+      title: '配送退款说明',
+      content: '商家接单后，退款由店主处理。如已安排骑手，店主会先核对配送情况，再确认退款金额。',
       showCancel: false,
       confirmText: '知道了'
     })
@@ -157,7 +162,7 @@ Page({
       submitKey: 'mp' + Date.now() + Math.floor(Math.random() * 1000),
       mode,
       contactPhone,
-      message: '',
+      message: this.data.message.trim(),
       cartIds: lines.map((line) => line.cartId)
     }
     if (mode === 'delivery') {

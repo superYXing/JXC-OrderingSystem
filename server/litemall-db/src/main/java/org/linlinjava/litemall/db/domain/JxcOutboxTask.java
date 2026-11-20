@@ -14,11 +14,12 @@ public class JxcOutboxTask {
     private String taskType;
     private Integer orderId;
     private String payload;
-    /** PENDING / PROCESSING / DONE / FAILED */
+    /** PENDING / PROCESSING / SUBMITTED / DONE / FAILED / UNKNOWN */
     private String status;
     private LocalDateTime leasedAt;
     private Integer attempts;
     private String resultNote;
+    private String providerOrderId;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -93,6 +94,9 @@ public class JxcOutboxTask {
     public void setResultNote(String resultNote) {
         this.resultNote = resultNote;
     }
+
+    public String getProviderOrderId() { return providerOrderId; }
+    public void setProviderOrderId(String providerOrderId) { this.providerOrderId = providerOrderId; }
 
     public LocalDateTime getCreatedAt() {
         return createdAt;

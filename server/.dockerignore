@@ -14,3 +14,11 @@ server/litemall-all/target/maven-*
 server/litemall-all/target/generated-*
 *.log
 *.local.yml
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.p12
+**/*.pfx
+storage/
+**/storage/

@@ -172,7 +172,7 @@ public class JxcOrderSubmitIntegrationTest {
 
     @Test
     public void memberOrderSnapshotsDiscount() {
-        assertErrno(0, memberService.activateByCode(userId, "JXC1001", "req-" + RUN_ID + "-act"));
+        assertErrno(0, memberService.activateByCode(userId, System.getenv().getOrDefault("JXC_TEST_MEMBER_CODE", "TEST-MEMBER-CODE"), "req-" + RUN_ID + "-act"));
         int cartId = addCart(2);
         Map<String, Object> res = ok(submitService.submit(userId, body("k-" + RUN_ID + "-5", cartId)));
         int orderId = (int) res.get("orderId");

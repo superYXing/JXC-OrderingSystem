@@ -44,14 +44,18 @@
         <view wx:elif="{{item.refundState === 'REVIEW_PENDING'}}" class="order-hint">退款申请审核中，商家驳回后可重新申请</view>
         <view wx:elif="{{item.refundState === 'REFUNDING'}}" class="order-hint">退款处理中，到账以服务端回执为准</view>
         <view wx:elif="{{item.refundState === 'REFUNDED'}}" class="order-hint">退款已完成，金额原路退回</view>
+        <view wx:elif="{{item.refundState === 'REFUND_ERROR'}}" class="order-hint">退款遇到异常，请联系商家</view>
         <view wx:elif="{{item.pickupState === 'READY'}}" class="order-hint pickup"><text>可以取餐</text><text class="pickup-code">{{item.pickupCode}}</text><text>到店出示给店员</text></view>
         <view wx:elif="{{item.pickupState === 'ACCEPTED'}}" class="order-hint pickup"><text>备餐中</text><text class="pickup-code">{{item.pickupCode}}</text><text>备好后可到店取餐</text></view>
 
+        <view wx:for="{{item.refunds}}" wx:for-item="refund" wx:key="id" class="order-hint">
+          {{refund.label}} ¥{{refund.amount}}<text wx:if="{{refund.reason}}"> · {{refund.reason}}</text>
+        </view>
         <view class="order-foot">
           <text class="order-total">{{item.unpaid ? '待付' : '订单金额'}} <text class="order-total-num">¥{{item.total}}</text></text>
           <view class="order-actions">
             <view wx:if="{{item.canSubscribe}}" class="order-btn {{item.noticeState === 'SUBSCRIBED' ? 'is-off' : ''}}" data-index="{{index}}" bindtap="onSubscribeNotice">{{item.noticeState === 'SUBSCRIBED' ? '已订阅取餐提醒' : (item.noticeState === 'PENDING' ? '登记中…' : '提醒我取餐')}}</view>
-            <view wx:if="{{item.canCancel}}" class="order-btn" data-index="{{index}}" bindtap="onCancel">取消订单</view>
+            <view wx:if="{{item.canCancel}}" class="order-btn" data-index="{{index}}" bindtap="onCancel">{{item.cancelMode === 'REVIEW' ? '申请退款' : '取消订单'}}</view>
             <view wx:if="{{item.canPay}}" class="order-btn primary" data-index="{{index}}" bindtap="onPay">去支付</view>
           </view>
         </view>

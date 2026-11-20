@@ -1,5 +1,7 @@
 package org.linlinjava.litemall.core.jxc;
 
+import com.github.binarywang.wxpay.exception.WxPayException;
+import org.linlinjava.litemall.core.jxc.pay.WxPayGateway;
 import org.linlinjava.litemall.db.dao.JxcPaymentMapper;
 import org.linlinjava.litemall.db.dao.JxcRefundRecordMapper;
 import org.linlinjava.litemall.db.domain.JxcPayment;
@@ -8,7 +10,9 @@ import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
+import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
@@ -16,6 +20,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -38,6 +43,8 @@ public class JxcRefundService {
 
     public static final String PURPOSE_CANCEL = "CANCEL";
     public static final String PURPOSE_FREIGHT_DIFFERENCE = "FREIGHT_DIFFERENCE";
+    public static final String PURPOSE_KEEP_FULFILLMENT = "KEEP_FULFILLMENT";
+    private static final String PURPOSE_LATE_PAYMENT = "LATE_PAYMENT";
 
     @Autowired
     private JxcPaymentMapper paymentMapper;
@@ -47,6 +54,8 @@ public class JxcRefundService {
     private org.linlinjava.litemall.db.dao.JxcOrderMapper orderMapper;
     @Autowired
     private TransactionTemplate transactionTemplate;
+    @Autowired
+    private ObjectProvider<WxPayGateway> wechat;
 
     @Value("${jxc.refund.mock-enabled:false}")
     private boolean mockEnabled;
@@ -54,7 +63,7 @@ public class JxcRefundService {
     @Value("${jxc.refund.mock.behavior:ok}")
     private String behavior;
 
-    private Clock clock = Clock.systemDefaultZone();
+    private Clock clock = Clock.system(java.time.ZoneId.of("Asia/Shanghai"));
 
     public void setClock(Clock clock) {
         this.clock = clock;
@@ -79,10 +88,15 @@ public class JxcRefundService {
      * request_id 幂等：同号重复申请返回原流水。
      */
     public Object apply(Integer orderId, int amountFen, String purpose, String requestId, String actor) {
-        if (orderId == null || amountFen <= 0) {
+        return apply(orderId, amountFen, purpose, requestId, actor, null);
+    }
+
+    public Object apply(Integer orderId, int amountFen, String purpose, String requestId, String actor, String reason) {
+        if (orderId == null || amountFen <= 0 || requestId == null || requestId.isBlank()
+                || requestId.length() > 50 || (reason != null && reason.length() > 80)) {
             return org.linlinjava.litemall.core.util.ResponseUtil.badArgument();
         }
-        if (!mockEnabled) {
+        if (!mockEnabled && wechat.getIfAvailable() == null) {
             return JxcOrderCode.mockDeliveryDisabled(); // 9033：资金网关未配置，拒绝资金操作
         }
         LocalDateTime now = LocalDateTime.now(clock);
@@ -94,7 +108,7 @@ public class JxcRefundService {
         }
         try {
             List<JxcRefundRecord> records = transactionTemplate.execute(
-                    tx -> doReserve(orderId, amountFen, purpose, requestId, actor, now));
+                    tx -> doReserve(orderId, amountFen, purpose, requestId, actor, reason, now, null));
             // 成功返回汇总视图（多笔分配时 refundId 为首笔，流水按 order 查询可查全）
             JxcRefundRecord first = records.get(0);
             java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();
@@ -110,14 +124,21 @@ public class JxcRefundService {
 
     /** 事务体：按 payment 顺序占用预算 + 写 PENDING 流水。 */
     private List<JxcRefundRecord> doReserve(Integer orderId, int amountFen, String purpose,
-                                            String requestId, String actor, LocalDateTime now) {
+                                            String requestId, String actor, String reason, LocalDateTime now,
+                                            Integer onlyPaymentId) {
+        orderMapper.lockOrder(orderId);
         List<JxcPayment> payments = paymentMapper.selectSuccessByOrder(orderId);
         if (payments.isEmpty()) {
             throw new JxcSubmitException(JxcOrderCode.STATE_NOT_ALLOWED, "订单没有可退的成功收款");
         }
         int remaining = amountFen;
         List<int[]> allocations = new ArrayList<>(); // [paymentId, amount]
+        boolean real = wechat.getIfAvailable() != null;
         for (JxcPayment payment : payments) {
+            if (real != "WECHAT".equals(payment.getProvider())
+                    || (onlyPaymentId != null && !onlyPaymentId.equals(payment.getId()))) {
+                continue;
+            }
             // 按顺序逐笔锁行（id 升序，避免交叉死锁），当前余额再分配
             JxcPayment locked = paymentMapper.selectByIdForUpdate(payment.getId());
             int available = locked.getPaidFen() - locked.getRefundReservedFen() - locked.getRefundedFen();
@@ -152,6 +173,7 @@ public class JxcRefundService {
             // 每笔分配独立 request_id；同一 requestId 的重放由入口幂等拦截
             record.setRequestId(allocations.size() == 1 ? requestId : requestId + ":" + alloc[0]);
             record.setActor(actor);
+            record.setReason(reason);
             record.setCreatedAt(now);
             record.setUpdatedAt(now);
             try {
@@ -164,6 +186,117 @@ public class JxcRefundService {
         logger.info("退款预算占用 orderId=" + orderId + " amountFen=" + amountFen
                 + " purpose=" + purpose + " 笔数=" + records.size());
         return records;
+    }
+
+    /** 与迟到的微信收款在同一事务入账，重启后也能继续退款。 */
+    public void reserveLatePayment(Integer orderId, int totalFen, String tradeNo) {
+        JxcPayment payment = paymentMapper.selectByPaySn(tradeNo);
+        doReserve(orderId, totalFen, PURPOSE_LATE_PAYMENT, "late-" + tradeNo, "system",
+                "订单已关闭，退回迟到付款", LocalDateTime.now(clock), payment.getId());
+    }
+
+    public int refundableFen(Integer orderId) {
+        boolean real = wechat.getIfAvailable() != null;
+        return paymentMapper.selectSuccessByOrder(orderId).stream()
+                .filter(p -> real == "WECHAT".equals(p.getProvider()))
+                .mapToInt(p -> p.getPaidFen() - p.getRefundReservedFen() - p.getRefundedFen()).sum();
+    }
+
+    public JxcRefundRecord findRequest(Integer orderId, String requestId) {
+        return refundMapper.selectByOrder(orderId).stream()
+                .filter(r -> requestId.equals(requestGroup(r))).findFirst().orElse(null);
+    }
+
+    public boolean hasCancelRefund(Integer orderId) {
+        return refundMapper.selectByOrder(orderId).stream().anyMatch(r -> PURPOSE_CANCEL.equals(r.getPurpose()));
+    }
+
+    public boolean canRestartCancelledRefund(Integer orderId) {
+        var cancelled = refundMapper.selectByOrder(orderId).stream()
+                .filter(r -> PURPOSE_CANCEL.equals(r.getPurpose())).toList();
+        return cancelled.isEmpty() || cancelled.stream().allMatch(r ->
+                "FAILED".equals(r.getStatus()) || "SUCCESS".equals(r.getStatus()));
+    }
+
+    public void dispatchRequest(Integer orderId, String requestId) {
+        List<JxcRefundRecord> queued = refundMapper.selectByOrder(orderId).stream()
+                .filter(r -> requestId.equals(requestGroup(r)) && "PENDING".equals(r.getStatus())).toList();
+        if (queued.isEmpty()) {
+            return;
+        }
+        WxPayGateway gateway = wechat.getIfAvailable();
+        if (gateway != null) {
+            queued.forEach(record -> submitWechatRefund(gateway, record));
+        } else if (mockEnabled) {
+            settleWithMockGateway(queued, requestId);
+        }
+    }
+
+    private static String requestGroup(JxcRefundRecord record) {
+        String request = record.getRequestId();
+        String suffix = ":" + record.getPaymentId();
+        return request.endsWith(suffix) ? request.substring(0, request.length() - suffix.length()) : request;
+    }
+
+    public void acceptWechatReceipt(WxPayGateway.Refund receipt) {
+        if (receipt == null || !wechat.getObject().owns(receipt)) {
+            throw new IllegalArgumentException("退款商户不匹配");
+        }
+        JxcRefundRecord record = refundMapper.findByOutRefundNo(receipt.refundNo());
+        JxcPayment payment = record == null ? null : paymentMapper.selectByPaySn(receipt.tradeNo());
+        if (payment == null || !"WECHAT".equals(payment.getProvider())
+                || !Objects.equals(record.getPaymentId(), payment.getId())
+                || !Objects.equals(payment.getTransactionId(), receipt.transactionId())
+                || !Objects.equals(payment.getAmountFen(), receipt.orderAmount())
+                || !Objects.equals(record.getAmountFen(), receipt.refundAmount())) {
+            throw new IllegalArgumentException("微信退款流水不匹配");
+        }
+        switch (receipt.status()) {
+            case "SUCCESS", "ABNORMAL", "PROCESSING" -> settleReceipt(record, receipt.status(), true);
+            case "CLOSED" -> settleReceipt(record, "FAILED", true);
+            default -> throw new IllegalArgumentException("微信退款状态不匹配");
+        }
+    }
+
+    @Scheduled(fixedDelay = 15000)
+    public void reconcileWechatRefunds() {
+        WxPayGateway gateway = wechat.getIfAvailable();
+        if (gateway == null) {
+            return;
+        }
+        for (JxcRefundRecord record : refundMapper.pendingWechat(LocalDateTime.now(clock).minusSeconds(15))) {
+            try {
+                acceptWechatReceipt(gateway.queryRefund(record.getOutRefundNo()));
+            } catch (WxPayException e) {
+                if ("RESOURCE_NOT_EXISTS".equals(e.getErrCode())) {
+                    submitWechatRefund(gateway, record);
+                } else {
+                    settleReceipt(record, "UNKNOWN", true);
+                }
+            } catch (IllegalArgumentException e) {
+                logger.warn("退款查询结果与原流水不匹配 refundId={}", record.getId());
+                settleReceipt(record, "ABNORMAL", true);
+            }
+        }
+    }
+
+    private void submitWechatRefund(WxPayGateway gateway, JxcRefundRecord record) {
+        if (!"PENDING".equals(record.getStatus()) && !"UNKNOWN".equals(record.getStatus())) {
+            settleReceipt(record, record.getStatus(), true);
+            return;
+        }
+        JxcPayment payment = paymentMapper.selectByOrderAndId(record.getOrderId(), record.getPaymentId());
+        try {
+            gateway.requestRefund(payment.getTransactionId(), record.getOutRefundNo(), payment.getAmountFen(),
+                    record.getAmountFen(), record.getReason());
+            settleReceipt(record, "PROCESSING", true);
+        } catch (WxPayException e) {
+            String code = e.getErrCode();
+            String status = "PARAM_ERROR".equals(code) || "INVALID_REQUEST".equals(code)
+                    ? "ABNORMAL" : "UNKNOWN";
+            settleReceipt(record, status, true);
+            logger.warn("微信退款待确认 refundId={} code={}", record.getId(), e.getErrCode());
+        }
     }
 
     /**
@@ -190,11 +323,26 @@ public class JxcRefundService {
      * 幂等：重复/乱序回执只在 PENDING/UNKNOWN 状态迁移，已完成流水原样返回。
      */
     public void handleReceipt(String outRefundNo, String status) {
+        if (!mockEnabled) {
+            return;
+        }
+        JxcRefundRecord record = refundMapper.findByOutRefundNo(outRefundNo);
+        if (record != null) {
+            settleReceipt(record, status, false);
+        }
+    }
+
+    private void settleReceipt(JxcRefundRecord initial, String status, boolean real) {
         LocalDateTime now = LocalDateTime.now(clock);
         transactionTemplate.executeWithoutResult(tx -> {
-            JxcRefundRecord record = refundMapper.findById(outRefundNoToId(outRefundNo));
+            orderMapper.lockOrder(initial.getOrderId());
+            JxcPayment payment = paymentMapper.selectByIdForUpdate(initial.getPaymentId());
+            JxcRefundRecord record = refundMapper.findById(initial.getId());
             if (record == null) {
                 return;
+            }
+            if (payment == null || real != "WECHAT".equals(payment.getProvider())) {
+                throw new IllegalArgumentException("退款资金来源不匹配");
             }
             String current = record.getStatus();
             if ("SUCCESS".equals(current) || "FAILED".equals(current)) {
@@ -207,7 +355,12 @@ public class JxcRefundService {
                 }
                 refundMapper.markStatus(record.getId(), "SUCCESS", now);
                 // 整单取消退款到账后推进 202→203（尽力而为：运费差额退款时订单不在 202，忽略）
-                orderMapper.markRefundCompleted(record.getOrderId(), now);
+                if (PURPOSE_CANCEL.equals(record.getPurpose())
+                        && refundMapper.selectByOrder(record.getOrderId()).stream()
+                        .filter(r -> PURPOSE_CANCEL.equals(r.getPurpose()) && requestGroup(r).equals(requestGroup(record)))
+                        .allMatch(r -> "SUCCESS".equals(r.getStatus()))) {
+                    orderMapper.markRefundCompleted(record.getOrderId(), now);
+                }
             } else if ("FAILED".equals(status)) {
                 if (paymentMapper.releaseRefund(record.getPaymentId(), record.getAmountFen(), now) != 1) {
                     throw new IllegalStateException("预算释放失败 refundId=" + record.getId());
@@ -215,13 +368,19 @@ public class JxcRefundService {
                 refundMapper.markStatus(record.getId(), "FAILED", now);
             } else {
                 // UNKNOWN：保留预算，仅推进流水状态为 UNKNOWN（仍占可退余额）
-                refundMapper.markStatus(record.getId(), "UNKNOWN", now);
+                String next = "ABNORMAL".equals(current) || "PROCESSING".equals(current) && "UNKNOWN".equals(status)
+                        ? current : status;
+                refundMapper.markStatus(record.getId(), next, now);
             }
         });
     }
 
     /** 查询未知退款并按查询结果结算（Mock 查询视为成功）；返回结算笔数。 */
     public int settleUnknownByOrder(Integer orderId) {
+        if (!mockEnabled) {
+            reconcileWechatRefunds();
+            return 0;
+        }
         List<JxcRefundRecord> records = refundMapper.selectByOrder(orderId);
         int settled = 0;
         for (JxcRefundRecord record : records) {
@@ -234,11 +393,6 @@ public class JxcRefundService {
     }
 
     // ------------------------------------------------------------------ 内部
-
-    /** out_refund_no = "R" + id 去前缀；回执按单号还原流水。 */
-    private String outRefundNoToId(String outRefundNo) {
-        return "RF" + outRefundNo.substring(1);
-    }
 
     private static Object appliedData(JxcRefundRecord record, boolean replay) {
         java.util.Map<String, Object> data = new java.util.LinkedHashMap<>();

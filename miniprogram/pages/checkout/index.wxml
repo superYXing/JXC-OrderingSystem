@@ -21,7 +21,7 @@
           </view>
           <view class="row phone-row">
             <label for="checkout-phone">联系电话</label>
-            <input id="checkout-phone" class="phone-input" type="number" maxlength="11"
+            <input id="checkout-phone" class="checkout-input phone-input" type="number" maxlength="11" confirm-type="done"
               placeholder="请输入手机号" placeholder-class="placeholder" value="{{phone}}"
               bindinput="onPhone" disabled="{{submitting || submitted}}" />
           </view>
@@ -36,6 +36,13 @@
             </view>
             <text class="amount">¥{{item.amount}}</text>
           </view>
+        </view>
+
+        <view wx:if="{{lines.length}}" class="group remark">
+          <label class="section-title" for="checkout-message">订单备注 <text class="caption">选填</text></label>
+          <textarea id="checkout-message" class="checkout-input remark-input" value="{{message}}" maxlength="80"
+            auto-height show-confirm-bar="{{false}}" placeholder="请输入备注，例如切片、分开装"
+            placeholder-class="placeholder" bindinput="onMessage" disabled="{{submitting || submitted}}" />
         </view>
 
         <view wx:if="{{lines.length}}" class="group fees">
@@ -55,7 +62,7 @@
         </view>
 
         <button wx:if="{{mode === 'delivery' && payable}}" class="text-button policy-note"
-          bindtap="showCancellationPolicy">取消订单可能产生配送取消费 ›</button>
+          bindtap="showCancellationPolicy">查看配送退款说明 ›</button>
 
         <view wx:if="{{error}}" class="group status">
           <view class="caption">{{error}}</view>

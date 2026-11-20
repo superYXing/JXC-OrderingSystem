@@ -41,6 +41,9 @@ Page({
     this.skuCache = {}
     // 加载失败的图片地址：既不进预览列表，也能保住原有占位图
     this.badMedia = {}
+  },
+
+  onReady() {
     this.loadCategories()
   },
 

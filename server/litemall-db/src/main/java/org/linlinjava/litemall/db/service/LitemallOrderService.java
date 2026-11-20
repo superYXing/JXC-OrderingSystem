@@ -141,12 +141,6 @@ public class LitemallOrderService {
         return (int) litemallOrderMapper.countByExample(example);
     }
 
-    public List<LitemallOrder> queryUnpaid(int minutes) {
-        LitemallOrderExample example = new LitemallOrderExample();
-        example.or().andOrderStatusEqualTo(OrderUtil.STATUS_CREATE).andDeletedEqualTo(false);
-        return litemallOrderMapper.selectByExample(example);
-    }
-
     public List<LitemallOrder> queryUnconfirm(int days) {
         LocalDateTime now = LocalDateTime.now();
         LocalDateTime expired = now.minusDays(days);
@@ -211,53 +205,28 @@ public class LitemallOrderService {
 
 
     public Map<String, Object> queryVoSelective(String nickname, String consignee, String orderSn, LocalDateTime start, LocalDateTime end, List<Short> orderStatusArray, Integer page, Integer limit, String sort, String order) {
-        List<String> querys = new ArrayList<>(4);
-        if (!StringUtils.isEmpty(nickname)) {
-            querys.add(" u.nickname like '%" + nickname + "%' ");
-        }
-        if (!StringUtils.isEmpty(consignee)) {
-            querys.add(" o.consignee like '%" + consignee + "%' ");
-        }
-        if (!StringUtils.isEmpty(orderSn)) {
-            querys.add(" o.order_sn = '" + orderSn + "' ");
-        }
-        DateTimeFormatter df = DateTimeFormatter.ofPattern("yyyy-MM-dd HH:mm:ss");
-        if (start != null) {
-            querys.add(" o.add_time >= '" + df.format(start) + "' ");
-        }
-        if (end != null) {
-            querys.add(" o.add_time < '" + df.format(end) + "' ");
-        }
-        if (orderStatusArray != null && orderStatusArray.size() > 0) {
-            querys.add(" o.order_status in (" + StringUtils.collectionToDelimitedString(orderStatusArray, ",") + ") ");
-        }
-        querys.add(" o.deleted = 0 and og.deleted = 0 ");
-        String query = StringUtils.collectionToDelimitedString(querys, "and");
-        String orderByClause = null;
-        if (!StringUtils.isEmpty(sort) && !StringUtils.isEmpty(order)) {
-            orderByClause = "o." + sort + " " + order +", o.id desc ";
-        }
-
+        boolean sortById = "id".equalsIgnoreCase(sort);
+        boolean ascending = "asc".equalsIgnoreCase(order);
         PageHelper.startPage(page, limit);
-        Page<Map> list1 = (Page) orderMapper.getOrderIds(query, orderByClause);
-        List<Integer> ids = new ArrayList<>();
-        for (Map map : list1) {
-            Integer id = (Integer) map.get("id");
-            ids.add(id);
-        }
+        Page<Integer> ids = (Page<Integer>) orderMapper.getOrderIds(
+                literalLike(nickname), literalLike(consignee), orderSn, start, end, orderStatusArray,
+                sortById, ascending);
+        List<OrderVo> orders = ids.isEmpty() ? Collections.emptyList()
+                : orderMapper.getOrderList(ids, sortById, ascending);
 
-        List<OrderVo> list2 = new ArrayList<>();
-        if (!ids.isEmpty()) {
-            querys.add(" o.id in (" + StringUtils.collectionToDelimitedString(ids, ",") + ") ");
-            query = StringUtils.collectionToDelimitedString(querys, "and");
-            list2 = orderMapper.getOrderList(query, orderByClause);
-        }
-        Map<String, Object> data = new HashMap<String, Object>(5);
-        data.put("list", list2);
-        data.put("total", list1.getTotal());
-        data.put("page", list1.getPageNum());
-        data.put("limit", list1.getPageSize());
-        data.put("pages", list1.getPages());
+        Map<String, Object> data = new HashMap<>(5);
+        data.put("list", orders);
+        data.put("total", ids.getTotal());
+        data.put("page", ids.getPageNum());
+        data.put("limit", ids.getPageSize());
+        data.put("pages", ids.getPages());
         return data;
+    }
+
+    private static String literalLike(String value) {
+        if (value == null || value.isEmpty()) {
+            return null;
+        }
+        return "%" + value.replace("!", "!!").replace("%", "!%").replace("_", "!_") + "%";
     }
 }

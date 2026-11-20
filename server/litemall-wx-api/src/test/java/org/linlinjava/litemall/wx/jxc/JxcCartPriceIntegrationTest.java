@@ -120,7 +120,7 @@ public class JxcCartPriceIntegrationTest {
                 "select id from litemall_cart where user_id = ?", Integer.class, userId);
 
         assertErrno(0, memberService.activateByCode(userId,
-                "JXC1001", "req-" + RUN_ID + "-act"));
+                System.getenv().getOrDefault("JXC_TEST_MEMBER_CODE", "TEST-MEMBER-CODE"), "req-" + RUN_ID + "-act"));
 
         Map<String, Object> body = asMap(cartController.index(userId));
         assertEquals(Integer.valueOf(0), errno(body));
@@ -146,7 +146,7 @@ public class JxcCartPriceIntegrationTest {
     @Test
     public void disabledMemberFallsBackToListPrice() {
         assertErrno(0, cartController.add(userId, cartRequest()));
-        assertErrno(0, memberService.activateByCode(userId, "JXC1001", "req-" + RUN_ID + "-d1"));
+        assertErrno(0, memberService.activateByCode(userId, System.getenv().getOrDefault("JXC_TEST_MEMBER_CODE", "TEST-MEMBER-CODE"), "req-" + RUN_ID + "-d1"));
         Integer version = memberService.currentProfile(userId, java.time.Clock.systemDefaultZone()).getVersion();
         assertErrno(0, memberService.disable(userId, version, "req-" + RUN_ID + "-d2", "tester", "欠费"));
 
@@ -201,7 +201,7 @@ public class JxcCartPriceIntegrationTest {
 
     @Test
     public void memberSeesDiscountedDetail() {
-        assertErrno(0, memberService.activateByCode(userId, "JXC1001", "req-" + RUN_ID + "-g1"));
+        assertErrno(0, memberService.activateByCode(userId, System.getenv().getOrDefault("JXC_TEST_MEMBER_CODE", "TEST-MEMBER-CODE"), "req-" + RUN_ID + "-g1"));
 
         Map<String, Object> body = asMap(goodsController.detail(userId, goodsId));
         Map<String, Object> data = asMap(body.get("data"));

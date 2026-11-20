@@ -12,12 +12,14 @@
         <result column="leased_at" property="leasedAt"/>
         <result column="attempts" property="attempts"/>
         <result column="result_note" property="resultNote"/>
+        <result column="provider_order_id" property="providerOrderId"/>
         <result column="created_at" property="createdAt"/>
         <result column="updated_at" property="updatedAt"/>
     </resultMap>
 
     <sql id="cols">
-        id, business_key, task_type, order_id, payload, status, leased_at, attempts, result_note, created_at, updated_at
+        id, business_key, task_type, order_id, payload, status, leased_at, attempts, result_note, provider_order_id,
+        created_at, updated_at
     </sql>
 
     <insert id="insert" parameterType="org.linlinjava.litemall.db.domain.JxcOutboxTask"
@@ -58,7 +60,7 @@
         set status = 'DONE',
             result_note = #{note},
             updated_at = #{updatedAt}
-        where id = #{id}
+        where id = #{id} and status = 'PROCESSING'
     </update>
 
     <update id="markFailed">
@@ -66,7 +68,7 @@
         set status = 'FAILED',
             result_note = #{note},
             updated_at = #{updatedAt}
-        where id = #{id}
+        where id = #{id} and status = 'PROCESSING'
     </update>
 
     <!-- 发送结果未知：独立状态保留现场，不盲目重发 -->
@@ -75,13 +77,56 @@
         set status = 'UNKNOWN',
             result_note = #{note},
             updated_at = #{updatedAt}
-        where id = #{id}
+        where id = #{id} and status = 'PROCESSING'
     </update>
 
-    <select id="selectUnknownByOrder" resultMap="TaskMap">
-        select * from jxc_outbox_task
-        where order_id = #{orderId} and task_type like 'PRINT%' and status in ('PENDING','PROCESSING')
+    <select id="selectUnresolvedPrint" resultMap="TaskMap">
+        select <include refid="cols"/> from jxc_outbox_task
+        where order_id = #{orderId} and task_type like 'PRINT:%'
+          and status in ('PENDING','PROCESSING','SUBMITTED','UNKNOWN')
         order by id desc limit 1
     </select>
+
+    <select id="selectLatestPrint" resultMap="TaskMap">
+        select <include refid="cols"/> from jxc_outbox_task
+        where order_id = #{orderId} and task_type like 'PRINT:%'
+        order by id desc limit 1
+    </select>
+
+    <update id="markPrintSubmitted">
+        update jxc_outbox_task
+        set status = 'SUBMITTED', provider_order_id = #{providerOrderId}, result_note = '飞鹅已受理', updated_at = #{now}
+        where id = #{id} and status in ('PROCESSING', 'UNKNOWN') and provider_order_id is null
+    </update>
+
+    <select id="selectPrintsToQuery" resultMap="TaskMap">
+        select <include refid="cols"/> from jxc_outbox_task
+        where status = 'SUBMITTED' and provider_order_id is not null and updated_at &lt;= #{before}
+        order by updated_at, id limit 5
+    </select>
+
+    <update id="recordPrintQuery">
+        update jxc_outbox_task
+        set updated_at = #{now}
+        <if test="printed">, status = 'DONE', result_note = '飞鹅已确认出票'</if>
+        where id = #{id} and status = 'SUBMITTED'
+    </update>
+
+    <update id="expirePrintLeases">
+        update jxc_outbox_task
+        set status = 'UNKNOWN', result_note = '提交中断，需核对设备', updated_at = #{now}
+        where status = 'PROCESSING' and task_type like 'PRINT:%' and leased_at &lt;= #{before}
+    </update>
+
+    <update id="resolveUnknownPrint">
+        update jxc_outbox_task
+        set updated_at = #{now},
+        <choose>
+            <when test="printed">status = 'DONE', result_note = '店员确认已出票'</when>
+            <otherwise>status = 'FAILED', result_note = '店员确认未出票'</otherwise>
+        </choose>
+        where id = #{id} and order_id = #{orderId} and task_type like 'PRINT:%'
+          and status = 'UNKNOWN' and provider_order_id is null
+    </update>
 
 </mapper>

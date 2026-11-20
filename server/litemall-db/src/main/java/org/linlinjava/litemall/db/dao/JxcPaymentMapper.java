@@ -22,6 +22,13 @@ public interface JxcPaymentMapper {
     /** 订单当前的有效支付意图（WAIT_PAY）；没有返回 null。 */
     JxcPayment selectWaitPayByOrder(@Param("orderId") Integer orderId);
 
+    JxcPayment selectWechatByOrder(@Param("orderId") Integer orderId);
+
+    JxcPayment selectByOrderAndId(@Param("orderId") Integer orderId, @Param("id") Integer id);
+
+    int markWechatSuccess(@Param("id") Integer id, @Param("transactionId") String transactionId,
+                          @Param("confirmedAt") LocalDateTime confirmedAt);
+
     /** 支付确认成功；返回影响行数。 */
     int markSuccess(@Param("id") Integer id,
                     @Param("requestId") String requestId,

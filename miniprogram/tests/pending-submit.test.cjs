@@ -25,17 +25,20 @@ function fixture() {
 }
 const settle = () => new Promise(setImmediate)
 
-test('lost response replays original payload even after cart cleared and phone changed', async () => {
+test('lost response replays original payload even after cart, phone and remark changed', async () => {
   const f = fixture()
+  f.page.onMessage({ detail: { value: '  切片，分开装  ' } })
   f.page.submit()
   await settle()
   f.page.data.lines = []
   f.page.data.phone = '13900000000'
+  f.page.onMessage({ detail: { value: '新备注' } })
   f.page.onLoad({ mode: 'delivery' })
   assert.equal(f.page.data.mode, 'pickup')
   f.page.submit()
   await settle()
   assert.deepEqual(f.calls[1], f.calls[0])
+  assert.equal(f.calls[0].message, '切片，分开装')
   assert.equal(f.storage.get('jxc.pendingSubmit').contactPhone, '13800000000')
 })
 

@@ -119,7 +119,8 @@
     </section>
 
     <el-drawer v-model="drawer" :with-header="false" size="480px" class="order-drawer" :append-to-body="true">
-      <template v-if="detailError"><el-button aria-label="关闭订单详情" @click="drawer = false">关闭</el-button><SystemError @retry="openOrder(detailRow)" /></template>
+      <p v-if="detailLoading" role="status">正在加载订单详情…</p>
+      <template v-else-if="detailError"><el-button aria-label="关闭订单详情" @click="drawer = false">关闭</el-button><SystemError @retry="openOrder(detailRow)" /></template>
       <div v-else-if="selected" class="drawer-layout">
         <header class="drawer-header">
           <div>
@@ -178,13 +179,19 @@
 
           <div v-if="jxc" class="detail-section">
             <div class="detail-section-heading">履约与资金（服务端聚合）</div>
+            <div v-if="jxc.print" class="amount-line">
+              <span>小票打印</span>
+              <span>{{ printStatus(jxc.print) }}<template v-if="jxc.print.providerOrderId"> · {{ jxc.print.providerOrderId }}</template></span>
+            </div>
+            <div v-if="jxc.print && jxc.print.status === 'FAILED' && jxc.print.note" class="muted-note">{{ jxc.print.note }}</div>
+            <el-button v-if="jxc.print && ['PENDING', 'PROCESSING', 'SUBMITTED'].includes(jxc.print.status)" link @click="loadJxc(selected.order.id)">刷新打印状态</el-button>
             <div class="amount-line" v-if="jxc.fulfillment"><span>履约状态</span><span>{{ jxc.fulfillment.state }}<template v-if="jxc.fulfillment.mode"> · {{ jxc.fulfillment.mode === 'DELIVERY' ? '配送' : '自取' }}</template></span></div>
             <div class="amount-line" v-if="jxc.fulfillment && jxc.fulfillment.pickupCode"><span>取餐码</span><strong>{{ jxc.fulfillment.pickupCode }}</strong></div>
-            <div class="amount-line" v-if="jxc.deliveryTask"><span>配送任务</span><span>{{ jxc.deliveryTask.status }}</span></div>
-            <div class="amount-line" v-for="(r, i) in jxc.refunds" :key="i"><span>退款（{{ r.purpose === 'CANCEL' ? '整单取消' : '运费差额' }}）</span><span>¥{{ money(r.amountFen / 100) }} · {{ r.status }}</span></div>
-            <div v-if="jxc.orderStatus === 202" class="inline-alert">
+            <div class="amount-line"><span>可退金额</span><span>¥{{ money(jxc.refundableFen / 100) }}</span></div>
+            <div class="amount-line" v-for="(r, i) in jxc.refunds" :key="i"><span>退款（{{ r.purpose === 'CANCEL' ? '取消订单' : (r.purpose === 'KEEP_FULFILLMENT' ? '保留履约' : '差额或补偿') }}）</span><span>¥{{ money(r.amountFen / 100) }} · {{ refundLabel(r.status) }}<template v-if="r.reason"> · {{ r.reason }}</template></span></div>
+            <div v-if="jxc.refundReviewPending || can('REFUND_REVIEW')" class="inline-alert">
               <i class="el-icon-info" />
-              顾客取消申请待审核；通过后按预算服务全额退款（已制作商品默认不回补）。
+              顾客申请退款，待店主审核。
             </div>
             <div v-if="jxc.orderStatus === 101" class="inline-alert">
               <i class="el-icon-info" />
@@ -201,31 +208,56 @@
 
         <div class="drawer-footer">
           <el-button @click="drawer = false">关闭</el-button>
+          <el-button v-if="jxcError" @click="loadJxc(selected.order.id)">操作信息加载失败，重试</el-button>
           <el-button v-if="can('ACCEPT')" type="primary" :loading="acting" @click="doAccept">接单</el-button>
           <el-button v-if="can('READY')" type="primary" :loading="acting" @click="doReady">备好</el-button>
           <el-button v-if="can('COMPLETE_PICKUP')" type="primary" :loading="acting" @click="doComplete">取餐完成</el-button>
-          <el-button v-if="can('REFUND_REVIEW')" type="warning" :loading="acting" @click="doReview(true)">通过退款</el-button>
-          <el-button v-if="can('REJECT')" type="danger" plain :loading="acting" @click="doReject">拒单退款</el-button>
+          <el-button v-if="can('COMPLETE_DELIVERY')" type="primary" :loading="acting" @click="doDeliveryComplete">标记外送完成</el-button>
+          <el-button v-if="can('REFUND_REVIEW')" :loading="acting" @click="doReviewReject">驳回申请</el-button>
+          <el-button v-if="can('MERCHANT_REFUND')" type="warning" :loading="acting" @click="openRefund">退款</el-button>
           <el-button v-if="can('CONVERT_PICKUP')" :loading="acting" @click="doConvert">转自取</el-button>
           <el-button v-if="can('REPRINT')" :loading="acting" @click="doReprint">补打小票</el-button>
+          <template v-if="can('RESOLVE_UNKNOWN_PRINT')">
+            <el-button :loading="acting" @click="resolvePrint(true)">确认已出票</el-button>
+            <el-button :loading="acting" @click="resolvePrint(false)">确认未出票</el-button>
+          </template>
         </div>
       </div>
     </el-drawer>
+    <el-dialog v-model="refundOpen" title="微信原路退款" width="420px" :close-on-click-modal="false">
+      <el-form v-if="refundForm" label-position="top" @submit.prevent="submitRefund">
+        <el-form-item label="退款金额（元）">
+          <el-input-number v-model="refundForm.amount" :min="0.01" :max="refundForm.refundableFen / 100" :precision="2" :controls="false" :disabled="acting" />
+        </el-form-item>
+        <el-form-item label="订单处理">
+          <el-radio-group v-model="refundForm.keepFulfillment" :disabled="acting">
+            <el-radio :value="false">取消订单并退款</el-radio>
+            <el-radio v-if="refundForm.allowKeepFulfillment" :value="true">仅退款，保留履约</el-radio>
+          </el-radio-group>
+        </el-form-item>
+        <el-form-item label="退款原因（顾客可见）">
+          <el-input v-model="refundForm.reason" maxlength="80" :disabled="acting" />
+        </el-form-item>
+      </el-form>
+      <template #footer>
+        <el-button @click="refundOpen = false" :disabled="acting">返回</el-button>
+        <el-button type="primary" :loading="acting" :disabled="!refundForm" @click="submitRefund">确认退款</el-button>
+      </template>
+    </el-dialog>
   </div>
 </template>
 
 <script>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { listOrders, orderDetail, jxcDetail, jxcAccept, jxcReady, jxcCompletePickup, jxcReject, jxcRefundReview, jxcConvertPickup, jxcReprint } from '@/api/order'
+import { listOrders, orderDetail, jxcDetail, jxcAccept, jxcReady, jxcCompletePickup, jxcCompleteDelivery, jxcRefundReview, jxcConvertPickup, jxcReprint, jxcResolveUnknownPrint } from '@/api/order'
 import { dateTime, money, orderStatus } from '@/utils/format'
 
 const STATUS_TABS = [
   { id: 'pending', label: '待接单', codes: [201] },
   { id: 'unpaid', label: '未付款', codes: [101] },
-  { id: 'shipping', label: '配送中', codes: [301] },
   { id: 'done', label: '已完成', codes: [401, 402] },
-  { id: 'cancelled', label: '已取消', codes: [102, 103] },
+  { id: 'cancelled', label: '已取消', codes: [102, 103, 202, 203] },
   { id: 'all', label: '全部', codes: [] }
 ]
 
@@ -243,67 +275,185 @@ export default {
     const loading = ref(false)
     const counts = ref({})
     const drawer = ref(false)
-const jxc = ref(null)
-const acting = ref(false)
-
-function can(action) {
-  return !!(jxc.value && Array.isArray(jxc.value.actions) && jxc.value.actions.includes(action))
-}
-
-function requestId(prefix) {
-  return prefix + '-' + Date.now() + '-' + Math.floor(Math.random() * 1000)
-}
-
-function runAction(promise, doneText) {
-  acting.value = true
-  promise.then((res) => {
-    acting.value = false
-    if (res && res.data && res.data.errno !== undefined) {
-      // request 拦截器返回体可能包一层，按 errno 兼容
-    }
-    const errno = res && res.errno !== undefined ? res.errno : (res && res.data && res.data.errno)
-    if (errno === 0 || errno === undefined) {
-      ElMessage.success(doneText)
-      loadJxc(selected.value.order.id)
-    } else {
-      ElMessage.error((res && res.errmsg) || (res && res.data && res.data.errmsg) || '操作失败')
-    }
-  }).catch(() => {
-    acting.value = false
-    ElMessage.error('网络异常')
-  })
-}
-
-function loadJxc(orderId) {
-  jxc.value = null
-  jxcDetail(orderId).then((res) => {
-    jxc.value = res && res.data ? res.data : res
-  }).catch(() => { jxc.value = null })
-}
-
-function doAccept() { runAction(jxcAccept({ orderId: selected.value.order.id, requestId: requestId('acc') }), '已接单') }
-function doReady() {
-  const version = jxc.value && jxc.value.fulfillment ? jxc.value.fulfillment.version : 0
-  runAction(jxcReady({ orderId: selected.value.order.id, version, requestId: requestId('rdy') }), '已备好')
-}
-function doComplete() { runAction(jxcCompletePickup({ orderId: selected.value.order.id }), '取餐完成') }
-function doReject() {
-  ElMessageBox.confirm('拒单将按政策全额退款（已制作商品默认不回补库存），确认？', '拒单', { type: 'warning' })
-    .then(() => runAction(jxcReject({ orderId: selected.value.order.id, requestId: requestId('rjt'), reason: '商家拒单' }), '已拒单并退款'))
-    .catch(() => {})
-}
-function doReview(approve) {
-  runAction(jxcRefundReview({ orderId: selected.value.order.id, approve, requestId: requestId('rev') }), approve ? '退款已到账' : '已驳回')
-}
-function doConvert() {
-  ElMessageBox.confirm('确认顾客同意转自取？将退还全部运费。', '转自取', { type: 'warning' })
-    .then(() => runAction(jxcConvertPickup({ orderId: selected.value.order.id, requestId: requestId('cvp'), customerConsentRef: 'customer-consent-' + Date.now() }), '已转自取，运费退款处理中'))
-    .catch(() => {})
-}
-function doReprint() { runAction(jxcReprint({ orderId: selected.value.order.id, requestId: requestId('rpr') }), '补打任务已提交') }
     const selected = ref(null)
+    const detailLoading = ref(false)
     const detailError = ref(false)
     const detailRow = ref(null)
+    const jxc = ref(null)
+    const jxcError = ref(false)
+    const acting = ref(false)
+    const refundOpen = ref(false)
+    const refundForm = ref(null)
+    let detailRequest = 0
+    let jxcRequest = 0
+
+    const refundLabel = (status) => ({
+      PENDING: '待提交', PROCESSING: '退款处理中', SUCCESS: '退款成功',
+      UNKNOWN: '结果待确认', FAILED: '退款关闭', ABNORMAL: '退款异常'
+    }[status] || status)
+
+    function resetActions() {
+      jxcRequest++
+      jxc.value = null
+      jxcError.value = false
+      refundOpen.value = false
+      refundForm.value = null
+    }
+
+    watch(drawer, (open) => {
+      if (!open) {
+        detailRequest++
+        selected.value = null
+        resetActions()
+      }
+    }, { flush: 'sync' })
+
+    function isCurrentOrder(orderId, detailVersion) {
+      return drawer.value && detailVersion === detailRequest && selected.value?.order.id === orderId
+    }
+
+    function can(action) {
+      return !!(jxc.value && Array.isArray(jxc.value.actions) && jxc.value.actions.includes(action))
+    }
+
+    function requestId(prefix) {
+      return prefix + '-' + Date.now() + '-' + Math.floor(Math.random() * 1000)
+    }
+
+    async function runAction(send, doneText) {
+      if (acting.value || !selected.value || !jxc.value) return
+      const orderId = selected.value.order.id
+      const detailVersion = detailRequest
+      acting.value = true
+      try {
+        await send(orderId)
+        ElMessage.success(doneText)
+        if (isCurrentOrder(orderId, detailVersion)) loadJxc(orderId)
+      } catch (error) {
+        ElMessage.error(error.message || '操作失败')
+      } finally {
+        acting.value = false
+      }
+    }
+
+    async function loadJxc(orderId) {
+      const detailVersion = detailRequest
+      if (!isCurrentOrder(orderId, detailVersion)) return
+      resetActions()
+      const request = jxcRequest
+      try {
+        const data = await jxcDetail(orderId)
+        if (request !== jxcRequest || !isCurrentOrder(orderId, detailVersion)) return
+        if (data?.orderId !== orderId) throw new Error('订单操作信息不匹配')
+        jxc.value = data
+      } catch {
+        if (request === jxcRequest && isCurrentOrder(orderId, detailVersion)) jxcError.value = true
+      }
+    }
+
+    function doAccept() {
+      runAction((orderId) => jxcAccept({ orderId, requestId: requestId('acc') }), '已接单')
+    }
+    function doReady() {
+      const version = jxc.value?.fulfillment?.version ?? 0
+      runAction((orderId) => jxcReady({ orderId, version, requestId: requestId('rdy') }), '已备好')
+    }
+    function doComplete() {
+      runAction((orderId) => jxcCompletePickup({ orderId }), '取餐完成')
+    }
+    function doDeliveryComplete() {
+      runAction((orderId) => jxcCompleteDelivery({ orderId }), '已标记外送完成')
+    }
+    function doReviewReject() {
+      runAction((orderId) => jxcRefundReview({ orderId, approve: false, requestId: requestId('rev') }), '已驳回')
+    }
+
+    function openRefund() {
+      if (acting.value || !selected.value || !can('MERCHANT_REFUND')) return
+      refundForm.value = {
+        orderId: selected.value.order.id,
+        detailVersion: detailRequest,
+        refundableFen: jxc.value.refundableFen,
+        allowKeepFulfillment: jxc.value.orderStatus === 201,
+        amount: jxc.value.refundableFen / 100,
+        keepFulfillment: false,
+        reason: '',
+        requestId: requestId('refund')
+      }
+      refundOpen.value = true
+    }
+
+    async function submitRefund() {
+      const form = refundForm.value
+      if (acting.value || !refundOpen.value || !form || !isCurrentOrder(form.orderId, form.detailVersion)
+        || !can('MERCHANT_REFUND')) return
+      const amountFen = Math.round(form.amount * 100)
+      const reason = form.reason.trim()
+      if (!Number.isSafeInteger(amountFen) || amountFen < 1 || amountFen > jxc.value.refundableFen || !reason) {
+        ElMessage.error('请填写正确的金额与原因')
+        return
+      }
+      acting.value = true
+      try {
+        await jxcRefundReview({ orderId: form.orderId, approve: true, amountFen, reason,
+          keepFulfillment: form.keepFulfillment, requestId: form.requestId })
+        ElMessage.success('退款已提交，结果以微信回执为准')
+        if (isCurrentOrder(form.orderId, form.detailVersion)) loadJxc(form.orderId)
+      } catch (error) {
+        ElMessage.error(error.message || '退款结果待确认，请查看订单后再操作')
+      } finally {
+        acting.value = false
+      }
+    }
+
+    function doConvert() {
+      const orderId = selected.value.order.id
+      const detailVersion = detailRequest
+      ElMessageBox.confirm('确认顾客同意转自取？将退还全部运费。', '转自取', { type: 'warning' })
+        .then(() => {
+          if (isCurrentOrder(orderId, detailVersion) && can('CONVERT_PICKUP')) {
+            runAction(() => jxcConvertPickup({ orderId, requestId: requestId('cvp'),
+              customerConsentRef: 'customer-consent-' + Date.now() }), '已转自取，运费退款处理中')
+          }
+        })
+        .catch(() => {})
+    }
+
+    function printStatus(print) {
+      if (print.status === 'DONE' && print.note === 'MOCK_PRINTED') return '模拟打印完成'
+      return ({
+        PENDING: '待发送', PROCESSING: '发送中', SUBMITTED: '飞鹅已受理，等待出票',
+        DONE: '已出票', UNKNOWN: '结果待核对', FAILED: '未出票'
+      })[print.status] || print.status
+    }
+
+    function doReprint() {
+      const orderId = selected.value.order.id
+      const detailVersion = detailRequest
+      ElMessageBox.confirm('为此订单补打一张小票？', '补打小票', { type: 'warning' })
+        .then(() => {
+          if (isCurrentOrder(orderId, detailVersion) && can('REPRINT')) {
+            runAction(() => jxcReprint({ orderId, requestId: requestId('rpr') }), '补打任务已提交')
+          }
+        })
+        .catch(() => {})
+    }
+
+    function resolvePrint(printed) {
+      const orderId = selected.value.order.id
+      const detailVersion = detailRequest
+      const taskId = jxc.value.print.id
+      const message = printed ? '请核对纸票上的订单号。确认这张纸票已打印？'
+        : '请核对纸票和飞鹅待打印队列。确认没有出票，且设备端没有本单的待打印任务？'
+      ElMessageBox.confirm(message, '核对原打印任务', { type: 'warning' })
+        .then(() => {
+          if (isCurrentOrder(orderId, detailVersion) && jxc.value?.print?.id === taskId
+            && can('RESOLVE_UNKNOWN_PRINT')) {
+            runAction(() => jxcResolveUnknownPrint({ orderId, taskId, printed }), '已记录核对结果')
+          }
+        })
+        .catch(() => {})
+    }
 
     const statusTabs = STATUS_TABS
 
@@ -380,17 +530,24 @@ function doReprint() { runAction(jxcReprint({ orderId: selected.value.order.id, 
     }
 
     async function openOrder(row) {
+      const request = ++detailRequest
+      const orderId = row.id
       detailRow.value = row
+      detailLoading.value = true
       detailError.value = false
+      selected.value = null
+      resetActions()
+      drawer.value = true
       try {
-        const data = await orderDetail(row.id)
+        const data = await orderDetail(orderId)
+        if (request !== detailRequest || !drawer.value) return
+        if (data?.order?.id !== orderId) throw new Error('订单详情不匹配')
         selected.value = data
-        drawer.value = true
-        loadJxc(row.id)
-      } catch (e) {
-        detailError.value = true
-        selected.value = null
-        drawer.value = true
+        loadJxc(orderId)
+      } catch {
+        if (request === detailRequest) detailError.value = true
+      } finally {
+        if (request === detailRequest) detailLoading.value = false
       }
     }
 
@@ -422,9 +579,12 @@ function doReprint() { runAction(jxcReprint({ orderId: selected.value.order.id, 
     })
 
     return {
-      pageError, detailError, detailRow,
+      pageError, detailError, detailLoading, detailRow, jxcError,
       status, statusTabs, query, day, page, limit, orders, total, loading, counts,
       drawer, selected, reload, load, openOrder,
+      jxc, acting, refundOpen, refundForm, refundLabel, can, loadJxc,
+      doAccept, doReady, doComplete, doDeliveryComplete, doReviewReject, openRefund, submitRefund,
+      doConvert, doReprint, printStatus, resolvePrint,
       itemCount, detailCount, thumb, specOf, rowClass, dateTime, money, orderStatus
     }
   }

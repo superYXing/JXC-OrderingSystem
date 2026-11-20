@@ -83,7 +83,10 @@ Page({
     // 加载失败的图片地址：不进预览列表，渲染仍走占位图
     this.badGallery = {}
     this.setData({ goodsId })
-    this.load()
+  },
+
+  onReady() {
+    if (this.data.goodsId) wx.nextTick(() => this.load())
   },
 
   onShow() {

@@ -69,6 +69,8 @@ public class JxcO4CancelRefundIntegrationTest {
     @Autowired
     private JxcRefundService refundService;
     @Autowired
+    private org.linlinjava.litemall.core.jxc.print.JxcReceiptRenderer receiptRenderer;
+    @Autowired
     private JxcShopPolicy shopPolicy;
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -140,9 +142,9 @@ public class JxcO4CancelRefundIntegrationTest {
         assertEquals(100, stockOf(productId), "库存应释放回 100");
 
         // 重复取消：无副作用（状态不变、库存不再回补）
-        Map<String, Object> again = asMap(cancelService.customerCancel(userA, orderId,
+        Map<String, Object> again = ok(cancelService.customerCancel(userA, orderId,
                 "req-" + RUN_ID + "-o1b", "重复"));
-        assertEquals(9022, errno(again), "已取消订单再取消应 9022");
+        assertEquals("CANCELLED_UNPAID", again.get("action"));
         assertEquals(100, stockOf(productId), "库存不应重复回补");
         assertEquals("CLOSED", jdbcTemplate.queryForObject(
                 "select status from jxc_payment where order_id = ? and status = 'CLOSED'",
@@ -163,11 +165,6 @@ public class JxcO4CancelRefundIntegrationTest {
                 "req-" + RUN_ID + "-o2", "计划有变"));
         assertEquals(202, ((Number) resp.get("orderStatus")).intValue());
         assertEquals(100, stockOf(productId), "未接单取消应释放库存回 100");
-        Object refund = refundService.apply(orderId, 2000, JxcRefundService.PURPOSE_CANCEL,
-                "req-" + RUN_ID + "-o2:refund", "customer:" + userA);
-        Map<String, Object> refundData = ok(refund);
-        assertEquals(2000, ((Number) refundData.get("amountFen")).intValue());
-        settle(orderId);
         assertEquals(203, statusOf(orderId).intValue(), "退款到账后应为 203");
         assertEquals(2000, refundedFen(orderId), "退款记账应等于实收");
         // 重复回执不重复退款
@@ -248,27 +245,28 @@ public class JxcO4CancelRefundIntegrationTest {
         ok(fulfillmentService.accept(orderId, "admin:shop", "req-acc-" + RUN_ID));
         assertEquals(98, stockOf(productId), "接单不回补库存");
 
-        // 顾客取消 → 只提审核（202）
+        // 退款审核与履约独立，现有订单状态保持 201。
         Map<String, Object> resp = ok(cancelService.customerCancel(userA, orderId,
                 "req-o5-" + RUN_ID, "做错了"));
-        assertEquals(202, ((Number) resp.get("orderStatus")).intValue(), "已接单取消应进入审核");
+        assertEquals("REVIEW_PENDING", resp.get("action"));
+        assertEquals(201, statusOf(orderId).intValue());
+        assertEquals(1, reviewPending(orderId));
+        ok(fulfillmentService.ready(orderId, 0, "admin:shop", "req-o5-ready-" + RUN_ID));
         assertEquals(98, stockOf(productId), "审核中不回补库存");
 
         // 驳回 → 恢复 201
         ok(cancelService.adminRefundReview(orderId, false, "admin:owner", "req-o5r-" + RUN_ID));
-        assertEquals(201, statusOf(orderId).intValue(), "驳回后应恢复 201");
+        assertEquals(201, statusOf(orderId).intValue());
+        assertEquals(0, reviewPending(orderId));
 
         // 再取消 → 通过 → 全退到账 203 + 履约 CANCELLED + 默认不回补已制作库存
         ok(cancelService.customerCancel(userA, orderId, "req-o5b-" + RUN_ID, "再取消"));
         Map<String, Object> approve = ok(cancelService.adminRefundReview(orderId, true,
                 "admin:owner", "req-o5c-" + RUN_ID));
-        assertEquals(203, ((Number) approve.get("orderStatus")).intValue());
+        assertEquals("REFUND_SUBMITTED", approve.get("action"));
+        assertEquals(203, statusOf(orderId).intValue());
         assertEquals(98, stockOf(productId), "已制作商品默认不回补");
         assertEquals("CANCELLED", fulfillmentState(orderId), "履约应取消");
-        refundService.apply(orderId, 2000, JxcRefundService.PURPOSE_CANCEL,
-                "req-o5d-" + RUN_ID, "admin:owner");
-        refundService.setBehaviorForTest("ok");
-        refundService.settleUnknownByOrder(orderId);
         assertEquals(2000, refundedFen(orderId), "审核通过应全额退款");
     }
 
@@ -298,14 +296,13 @@ public class JxcO4CancelRefundIntegrationTest {
                 "select count(*) from jxc_order_fulfillment where order_id = ?", Integer.class, orderId);
         int stock = stockOf(productId);
         if (fulfillmentRows == 1) {
-            // 接单先成功：订单保持 201，取消转入审核（202），库存不回补
-            assertTrue(status == 201 || status == 202,
-                    "接单先成功时订单应为 201/202，实际 " + status);
+            assertEquals(201, status);
+            assertEquals(1, reviewPending(orderId));
             assertEquals(99, stock, "接单先成功库存不回补");
         } else {
             // 取消先成功：不得创建履约任务；库存释放一次
             assertEquals(0, fulfillmentRows, "取消先成功时不得有履约行");
-            assertTrue(status == 202, "取消先成功订单应为 202，实际 " + status);
+            assertEquals(203, status, "模拟网关成功后订单关闭");
             assertEquals(100, stock, "取消先成功库存应释放一次");
         }
     }
@@ -326,35 +323,62 @@ public class JxcO4CancelRefundIntegrationTest {
         assertEquals(401, statusOf(orderId).intValue());
     }
 
-    // ------------------------------------------------- 8. 转自取：须无有效配送任务 + 退全运费
+    @Test
+    public void manualDeliveryPrintsAndCanRefundWithoutCancellingFulfillment() {
+        createGoodsAndSku(100);
+        int orderId = submitDeliveryAndPay("o8", addCartFor(userA, 1));
+        ok(fulfillmentService.accept(orderId, "admin:shop", "req-o8-acc"));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "select count(*) from jxc_delivery_task where order_id = ?", Integer.class, orderId));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from jxc_outbox_task where order_id = ? and task_type = 'PRINT:INITIAL'",
+                Integer.class, orderId));
+
+        var receiptTask = new org.linlinjava.litemall.db.domain.JxcOutboxTask();
+        receiptTask.setOrderId(orderId);
+        receiptTask.setTaskType("PRINT:INITIAL");
+        String receipt = receiptRenderer.render(receiptTask);
+        assertTrue(receipt.contains("结账单 · 外送"));
+        assertTrue(receipt.contains("电话 13800000000"));
+        assertTrue(receipt.replace("\n", "").contains("政远路菜市场"));
+        assertTrue(!receipt.contains("手机尾号") && !receipt.contains("取餐码") && !receipt.contains("备注"));
+
+        ok(cancelService.adminRefund(orderId, true, 300, true,
+                "admin:owner", "req-o8-refund", "补偿差额"));
+        assertEquals(300, refundedFen(orderId));
+        assertEquals(201, statusOf(orderId));
+        assertEquals("ACCEPTED", fulfillmentState(orderId));
+        ok(fulfillmentService.ready(orderId, 0, "admin:shop", "req-o8-ready"));
+        ok(fulfillmentService.completeDelivery(orderId, "admin:shop"));
+        assertEquals(402, statusOf(orderId));
+        assertEquals(9022, errno(asMap(cancelService.adminRefund(orderId, true, 100, false,
+                "admin:owner", "req-o8-late-refund", "已完成"))));
+    }
 
     @Test
-    public void o8_convertPickupRequiresNoActiveDeliveryTask() {
+    public void refundWindowsAreModeSpecificAndFrozenAtPayment() {
         createGoodsAndSku(100);
-        int cartId = addCartFor(userA, 1);
-        int orderId = submitDeliveryAndPay("o8", cartId); // 运费 5.00
-        ok(fulfillmentService.accept(orderId, "admin:shop", "req-o8-acc"));
+        var saved = shopPolicy.refundWindows();
+        try {
+            shopPolicy.saveRefundWindows(new JxcShopPolicy.RefundWindows(5, 10));
+            int pickup = submitAndPay("windp", addCartFor(userA, 1));
+            int delivery = submitDeliveryAndPay("windd", addCartFor(userA, 1));
+            shopPolicy.saveRefundWindows(new JxcShopPolicy.RefundWindows(0, 0));
+            cancelService.setClock(fixedClock(BASE.plusMinutes(5)));
+            assertEquals("REVIEW_PENDING", ok(cancelService.customerCancel(userA, pickup,
+                    "req-window-pickup", "到达截止时间")).get("action"));
+            assertEquals("AUTO_REFUND_FULL", ok(cancelService.customerCancel(userA, delivery,
+                    "req-window-delivery", "外送窗口内")).get("action"));
+            assertEquals(203, statusOf(delivery));
+        } finally {
+            shopPolicy.saveRefundWindows(saved);
+            cancelService.setClock(fixedClock(BASE));
+        }
+    }
 
-        // 有有效配送任务 → 9043
-        Map<String, Object> blocked = asMap(cancelService.convertPickup(orderId,
-                "admin:owner", "req-o8-a", "consent-ref-1"));
-        assertEquals(9043, errno(blocked), "有效配送任务应拒绝转自取，实际 " + blocked);
-
-        // 配送任务取消后 → 转自取成功 + 运费退款流水
-        jdbcTemplate.update("update jxc_delivery_task set status = 'CANCELLED' where order_id = ?", orderId);
-        Map<String, Object> converted = ok(cancelService.convertPickup(orderId,
-                "admin:owner", "req-o8-b", "consent-ref-2"));
-        assertEquals("CONVERTED_PICKUP", converted.get("action"));
-        assertEquals("PICKUP", jdbcTemplate.queryForObject(
-                "select mode from jxc_order_fulfillment where order_id = ?", String.class, orderId));
-        refundService.apply(orderId, 500, JxcRefundService.PURPOSE_FREIGHT_DIFFERENCE,
-                "req-o8-c", "admin:owner");
-        refundService.setBehaviorForTest("ok");
-        refundService.settleUnknownByOrder(orderId);
-        assertEquals(500, refundedFen(orderId), "应退全运费 500 分");
-        assertEquals("FREIGHT_DIFFERENCE", jdbcTemplate.queryForObject(
-                "select purpose from jxc_refund_record where order_id = ? limit 1", String.class, orderId),
-                "运费退款应独立流水，不走整单退款入口");
+    private int reviewPending(int orderId) {
+        return jdbcTemplate.queryForObject("select jxc_refund_review from litemall_order where id = ?",
+                Integer.class, orderId);
     }
 
     // ------------------------------------------------- 9. 补款不触发首次打印/接单

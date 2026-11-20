@@ -32,7 +32,7 @@ docker exec jxc-mysql-local mysql -ulitemall -plitemall123456 litemall -e \
 | 对象 | 用途 |
 | --- | --- |
 | `jxc_member_profile` | 会员资料，主键即 `litemall_user.id`；状态 NORMAL/ACTIVE/DISABLED/EXPIRED |
-| `jxc_member_shared_code` | 固定共享激活码（默认 `JXC1001`），只由服务端读取，不经接口输出 |
+| `jxc_member_shared_code` | 共享激活码（部署时设置并启用），只由服务端读取，不经接口输出 |
 | `jxc_member_audit` | 开通/停用/恢复/修改审计，`(user_id, request_id)` 唯一用于幂等；不记录激活码明文 |
 
 V002 预留给 C4 的媒体引用迁移（`V002__media_reference.sql`），先做 C5 时编号不连续属预期。
@@ -49,3 +49,16 @@ V002 预留给 C4 的媒体引用迁移（`V002__media_reference.sql`），先�
 
 - 商品契约第 2.1 节写“`sortOrder` 0～999”，但上游 `litemall_category.sort_order` 实际是 `tinyint(3)` 有符号列（上限 127），且生成实体字段为 `Byte`。本切片按 `0～127` 校验、默认 100，不手改生成实体；若以后确需 0～999，需先把列改为 `SMALLINT` 并同步实体与 DTO，属独立迁移，不在 V001 内偷偷放宽。
 - 本迁移不新增 `member_price` 列：会员价按普通价 ×0.88 只读派生，旧 v0.1 的手填会员价与 `member_price` 迁移已作废。
+
+
+## V010__wechat_pay_refund.sql
+
+支付流水记录通道及微信交易号，订单保存自动退款截止与待审核标志，退款记录保存可见原因。部署时先核对 `jxc_schema_migration`，仅对未应用 V010 的库执行一次。已有模拟流水自动归类 `MOCK`。云端凭据与联调流程见 生产微信支付配置。
+
+## V011__feie_print_tracking.sql
+
+在 jxc_outbox_task 保存飞鹅平台订单号，增加出单查询索引。部署前查 jxc_schema_migration，未应用 V011 的目标库执行一次。历史模拟任务保留已有结果。
+
+## V012__wx_customer_session.sql
+
+新增顾客登录会话表，登记会话 ID、用户 ID 和过期时间。先查迁移版本，对缺少 V012 的目标库执行一次。登录会话有效期两小时，顾客退出后即删除当前会话。多实例共享该表和同一环境的签名密钥，详见[仓库说明](../../../../README.md)。

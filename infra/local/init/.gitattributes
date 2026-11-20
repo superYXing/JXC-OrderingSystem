@@ -1,0 +1,2 @@
+# 初始化脚本由容器的 Linux 环境执行，必须保持 LF
+* text eol=lf

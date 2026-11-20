@@ -35,10 +35,16 @@
             </el-form-item>
             <el-form-item label="未付款有效期（分钟）">
               <el-input-number v-model="form.payMinutes" :min="1" :max="1440" :precision="0" />
-              <p class="plain-footnote">用于新订单的付款期限提示，自动关单与库存释放待接通。</p>
+              <p class="plain-footnote">到期关单后释放占用库存。</p>
+            </el-form-item>
+            <el-form-item label="自取自动同意退款时限（分钟）">
+              <el-input-number v-model="form.pickupRefundMinutes" :min="0" :max="1440" :precision="0" />
+            </el-form-item>
+            <el-form-item label="外送自动同意退款时限（分钟）">
+              <el-input-number v-model="form.deliveryRefundMinutes" :min="0" :max="1440" :precision="0" />
+              <p class="plain-footnote">从付款起算，接单后转人工。设为 0 表示全部人工审核。</p>
             </el-form-item>
             <el-form-item label="暂停接新单"><el-switch v-model="form.paused" /></el-form-item>
-            <p class="plain-footnote">跑腿配送费以有效报价为准，配送报价待接通。</p>
             <el-button type="primary" native-type="submit" :loading="saving">保存营业设置</el-button>
           </el-form>
           <p v-else>正在读取门店设置…</p>
@@ -128,13 +134,10 @@ export default {
     }
     onMounted(load)
 
-    const deliveryRows = [
-      { label: '配送平台', value: '达达／京东秒送（单渠道）', note: '账号、门店映射与报价接口未接入' },
-      { label: '叫单时机', value: '人工接单后才叫骑手', note: '付款不自动叫骑手' },
-      { label: '叫单结果未知', value: '先查原单，不重复叫单' },
-      { label: '运费上涨', value: '顾客确认后补款' },
-      { label: '运费下降', value: '原路退差额', note: '受理不等于到账' }
-    ]
+    const deliveryRows = computed(() => [
+      { label: '外送方式', value: '店员线下叫单', note: '接单后凭店内订单和收货信息安排' },
+      { label: '顾客运费', value: form.value ? '¥' + Number(form.value.deliveryFee || 0).toFixed(2) : '读取中' }
+    ])
 
     const printRows = [
       { label: '打印设备', value: '飞鹅云打印机', note: '设备未连接' },
@@ -146,13 +149,11 @@ export default {
       { label: '会员计价', value: '有效会员商品 88 折', note: '先取整到分再乘数量，运费不折扣' },
       { label: '到店自取', value: '顾客展示订单码，无需后台核销' },
       { label: '未接单超时', value: '10 分钟提醒商家' },
-      { label: '未接单取消', value: '默认自动全额退款' },
-      { label: '接单后取消', value: '商家审核', note: '可能产生实际配送取消费' }
+      { label: '顾客申请退款', value: '未接单且在时限内自动全退', note: '接单后或超过时限由店主审核' }
     ]
 
     const devices = [
       { name: '飞鹅云打印机', note: '设备账号与纸宽待核验', state: '未连接', icon: 'el-icon-printer' },
-      { name: '达达配送', note: '门店绑定与服务范围待核验', state: '未核验', icon: 'el-icon-bicycle' },
       { name: '接单提醒', note: '网页提示音不保证送达，手机端推送待实现', state: '未实现', icon: 'el-icon-bell' }
     ]
 

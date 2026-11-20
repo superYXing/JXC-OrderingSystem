@@ -101,22 +101,35 @@
         where id = #{order.id,jdbcType=INTEGER} and update_time = #{lastUpdateTime,jdbcType=INTEGER}
     </update>
 
-    <select id="getOrderIds" resultType="hashmap">
-        select o.id, o.add_time
+    <sql id="orderSort">
+        order by
+        <choose>
+            <when test="sortById">o.id</when>
+            <otherwise>o.add_time</otherwise>
+        </choose>
+        <choose>
+            <when test="ascending">asc</when>
+            <otherwise>desc</otherwise>
+        </choose>
+        <if test="!sortById">, o.id desc</if>
+    </sql>
+
+    <select id="getOrderIds" resultType="java.lang.Integer">
+        select o.id
         from litemall_order o
-        left join litemall_user u
-        on o.user_id = u.id
-        left join litemall_order_goods og
-        on o.id = og.order_id
-        <where>
-            <if test="query != null">
-                ${query}
-            </if>
-        </where>
-        group by o.id
-        <if test="orderByClause != null">
-            order by ${orderByClause}
+        left join litemall_user u on o.user_id = u.id
+        where o.deleted = 0
+          and exists (select 1 from litemall_order_goods og where og.order_id = o.id and og.deleted = 0)
+        <if test="nickname != null">and u.nickname like #{nickname} escape '!'</if>
+        <if test="consignee != null">and o.consignee like #{consignee} escape '!'</if>
+        <if test="orderSn != null and orderSn != ''">and o.order_sn = #{orderSn}</if>
+        <if test="start != null">and o.add_time &gt;= #{start}</if>
+        <if test="end != null">and o.add_time &lt; #{end}</if>
+        <if test="statuses != null and !statuses.isEmpty()">
+            and o.order_status in
+            <foreach collection="statuses" item="status" open="(" separator="," close=")">#{status}</foreach>
         </if>
+        <include refid="orderSort"/>
     </select>
     <resultMap type="org.linlinjava.litemall.db.domain.OrderVo" id="orderList">
         <id column="id" property="id"/>
@@ -158,17 +171,9 @@
         from litemall_order o
         left join litemall_user u
         on o.user_id = u.id
-        left join litemall_order_goods og
-        on o.id = og.order_id
-        left join litemall_goods g
-        on og.goods_id = g.id
-        <where>
-            <if test="query != null">
-                ${query}
-            </if>
-        </where>
-        <if test="orderByClause != null">
-            order by ${orderByClause}
-        </if>
+        join litemall_order_goods og on o.id = og.order_id and og.deleted = 0
+        where o.deleted = 0 and o.id in
+        <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+        <include refid="orderSort"/>
     </select>
 </mapper>

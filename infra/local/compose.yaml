@@ -1,0 +1,39 @@
+# 本地隔离数据库：仅供本项目本地联调，端口只监听本机，卷与容器名带项目前缀。
+# 启动：cd infra/local && docker compose --env-file .env up -d
+name: jxc-local
+
+services:
+  mysql:
+    image: mysql:5.7
+    container_name: jxc-mysql-local
+    labels:
+      com.jxc.project: jxc
+      com.jxc.role: local-db
+    ports:
+      # 只绑定本机回环，不用 3306，不接管主机已有 MySQL
+      - "127.0.0.1:13306:3306"
+    command:
+      - --character-set-server=utf8mb4
+      - --collation-server=utf8mb4_unicode_ci
+      - --default-authentication-plugin=mysql_native_password
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD:?请在 infra/local/.env 中设置 MYSQL_ROOT_PASSWORD}
+      TZ: Asia/Shanghai
+    volumes:
+      - jxc-mysql-data:/var/lib/mysql
+      # 上游 SQL 只读挂载到独立目录，由 init 脚本按 建库 -> 建表 -> 灌数据 顺序导入
+      - ../../server/litemall-db/sql:/sql-source:ro
+      - ./init:/docker-entrypoint-initdb.d:ro
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p$$MYSQL_ROOT_PASSWORD --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 30
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  jxc-mysql-data:
+    name: jxc-mysql-data
+    labels:
+      com.jxc.project: jxc

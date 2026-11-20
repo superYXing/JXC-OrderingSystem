@@ -36,7 +36,7 @@ Page({
   },
 
   onShow() {
-    this.loadProfile()
+    wx.nextTick(() => this.loadProfile())
   },
 
   loadProfile() {

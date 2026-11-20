@@ -4,7 +4,7 @@
 
     <sql id="allColumns">
         id, payment_id, order_id, purpose, amount_fen, out_refund_no, status, request_id, actor,
-        created_at, updated_at
+        reason, created_at, updated_at
     </sql>
 
     <resultMap id="refundMap" type="org.linlinjava.litemall.db.domain.JxcRefundRecord">
@@ -17,6 +17,7 @@
         <result column="status" property="status"/>
         <result column="request_id" property="requestId"/>
         <result column="actor" property="actor"/>
+        <result column="reason" property="reason"/>
         <result column="created_at" property="createdAt"/>
         <result column="updated_at" property="updatedAt"/>
     </resultMap>
@@ -24,11 +25,22 @@
     <insert id="insert">
         INSERT INTO jxc_refund_record (<include refid="allColumns"/>)
         VALUES (#{id}, #{paymentId}, #{orderId}, #{purpose}, #{amountFen}, #{outRefundNo},
-                #{status}, #{requestId}, #{actor}, #{createdAt}, #{updatedAt})
+                #{status}, #{requestId}, #{actor}, #{reason}, #{createdAt}, #{updatedAt})
     </insert>
 
     <select id="findById" resultMap="refundMap">
         SELECT <include refid="allColumns"/> FROM jxc_refund_record WHERE id = #{id}
+    </select>
+
+    <select id="findByOutRefundNo" resultMap="refundMap">
+        SELECT <include refid="allColumns"/> FROM jxc_refund_record WHERE out_refund_no = #{refundNo}
+    </select>
+
+    <select id="pendingWechat" resultMap="refundMap">
+        SELECT r.* FROM jxc_refund_record r JOIN jxc_payment p ON p.id = r.payment_id
+        WHERE p.provider = 'WECHAT' AND r.status IN ('PENDING', 'UNKNOWN', 'PROCESSING', 'ABNORMAL')
+          AND r.updated_at &lt; #{before}
+        ORDER BY r.updated_at LIMIT 30
     </select>
 
     <select id="findByRequestId" resultMap="refundMap">

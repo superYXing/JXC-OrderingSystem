@@ -14,6 +14,10 @@ public interface JxcRefundRecordMapper {
 
     JxcRefundRecord findById(@Param("id") String id);
 
+    JxcRefundRecord findByOutRefundNo(@Param("refundNo") String refundNo);
+
+    List<JxcRefundRecord> pendingWechat(@Param("before") java.time.LocalDateTime before);
+
     JxcRefundRecord findByRequestId(@Param("requestId") String requestId);
 
     List<JxcRefundRecord> selectByOrder(@Param("orderId") Integer orderId);

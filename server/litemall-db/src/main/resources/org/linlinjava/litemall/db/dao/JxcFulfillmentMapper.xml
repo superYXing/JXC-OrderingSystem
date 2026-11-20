@@ -55,7 +55,7 @@
     </select>
 
     <select id="selectByOrderIds" resultType="java.util.HashMap">
-        select order_id as orderId, state, pickup_code as pickupCode
+        select order_id as orderId, state, mode, pickup_code as pickupCode
         from jxc_order_fulfillment
         where order_id in
         <foreach collection="ids" item="item" open="(" separator="," close=")">#{item}</foreach>

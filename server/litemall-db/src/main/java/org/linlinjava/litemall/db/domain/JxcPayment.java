@@ -24,6 +24,9 @@ public class JxcPayment {
     private Integer refundReservedFen;
     private Integer refundedFen;
     private Integer version;
+    private String provider;
+    private String transactionId;
+    private String payerOpenId;
     private LocalDateTime createdAt;
     private LocalDateTime confirmedAt;
     private LocalDateTime updatedAt;
@@ -118,4 +121,10 @@ public class JxcPayment {
     public void setRefundedFen(Integer refundedFen) { this.refundedFen = refundedFen; }
     public Integer getVersion() { return version; }
     public void setVersion(Integer version) { this.version = version; }
+    public String getProvider() { return provider; }
+    public void setProvider(String provider) { this.provider = provider; }
+    public String getTransactionId() { return transactionId; }
+    public void setTransactionId(String transactionId) { this.transactionId = transactionId; }
+    public String getPayerOpenId() { return payerOpenId; }
+    public void setPayerOpenId(String payerOpenId) { this.payerOpenId = payerOpenId; }
 }

@@ -51,8 +51,6 @@ public class JxcFulfillmentService {
     private JxcOutboxTaskMapper outboxTaskMapper;
     @Autowired
     private JxcOrderMapper orderMapper;
-    @Autowired
-    private org.linlinjava.litemall.db.dao.JxcDeliveryTaskMapper deliveryTaskMapper;
     @Autowired(required = false)
     private org.linlinjava.litemall.core.jxc.delivery.DeliveryGateway deliveryGateway;
     @Autowired
@@ -111,7 +109,7 @@ public class JxcFulfillmentService {
             // 幂等：接单事实已存在，返回当前状态（不重复生成自取码/打印任务）
             return ResponseUtil.ok(acceptData(existing, true));
         }
-        // 下单模式读回：PICKUP 生成自取码；DELIVERY 建配送任务（人工接单后才叫骑手）
+        // 自取生成取餐码。外送由店员线下安排。
         String mode = "PICKUP";
         org.linlinjava.litemall.db.domain.JxcOrderSubmitRow submitRow =
                 orderMapper.selectSubmitByOrderId(orderId);
@@ -140,10 +138,7 @@ public class JxcFulfillmentService {
             // 可能看不到刚提交的行——与 R01 同根因），返回其状态
             return ResponseUtil.ok(acceptData(fulfillmentMapper.selectByOrderIdForUpdate(orderId), true));
         }
-        if ("DELIVERY".equals(mode)) {
-            createDeliveryTask(orderId, submitRow, now);
-        } else if (printPolicy.isTriggerAccept()) {
-            // 初始打印任务（业务键唯一；任务已存在则忽略）——O5 打印策略默认接单后打印
+        if (printPolicy.isTriggerAccept()) {
             createInitialPrintTask(order, row.getPickupCode(), now);
         } else {
             logger.info("打印策略={}，接单时不建初始打印任务 orderId=" + orderId,
@@ -152,37 +147,6 @@ public class JxcFulfillmentService {
         logger.info("订单接单成功 orderId=" + orderId + " actor=" + actor
                 + " mode=" + mode + " pickupCode=" + row.getPickupCode());
         return ResponseUtil.ok(acceptData(row, false));
-    }
-
-    /** 配送任务：唯一业务键保证同一订单只有一个有效任务；网关可用时直接 WAIT_RIDER。 */
-    private void createDeliveryTask(Integer orderId,
-                                    org.linlinjava.litemall.db.domain.JxcOrderSubmitRow submitRow,
-                                    LocalDateTime now) {
-        JxcOutboxTask sentinel = new JxcOutboxTask();
-        sentinel.setBusinessKey("ORDER:" + orderId + ":DELIVERY:1");
-        sentinel.setTaskType("DELIVERY:CREATE");
-        sentinel.setOrderId(orderId);
-        sentinel.setStatus("DONE");
-        sentinel.setResultNote("配送任务登记");
-        sentinel.setCreatedAt(now);
-        sentinel.setUpdatedAt(now);
-        try {
-            outboxTaskMapper.insert(sentinel);
-        } catch (DuplicateKeyException ignored) {
-            return; // 已有有效任务，不重复叫骑手
-        }
-        org.linlinjava.litemall.db.domain.JxcDeliveryTask task = new org.linlinjava.litemall.db.domain.JxcDeliveryTask();
-        task.setOrderId(orderId);
-        task.setBusinessKey(sentinel.getBusinessKey());
-        task.setStatus(deliveryGateway != null && deliveryGateway.available() ? "WAIT_RIDER" : "CREATED");
-        task.setVersion(0);
-        task.setCreatedAt(now);
-        task.setUpdatedAt(now);
-        try {
-            deliveryTaskMapper.insert(task);
-        } catch (DuplicateKeyException ignored) {
-            // 并发接单：任务已存在
-        }
     }
 
     private void createInitialPrintTask(LitemallOrder order, String pickupCode, LocalDateTime now) {
@@ -246,8 +210,9 @@ public class JxcFulfillmentService {
             }
             JxcOrderFulfillment updated = fulfillmentMapper.selectByOrderId(orderId);
             // 首次进入 READY：已登记取餐提醒的订单登记唯一通知任务（未登记则跳过）
-            pickupNoticeService.registerReadyTask(orderId,
-                    order.getOrderSn(), updated.getPickupCode(), LocalDateTime.now(clock));
+            if ("PICKUP".equals(updated.getMode())) {
+                pickupNoticeService.registerReadyTask(orderId, order.getOrderSn(), updated.getPickupCode(), now);
+            }
             return ResponseUtil.ok(readyData(updated, false));
         });
     }
@@ -259,15 +224,26 @@ public class JxcFulfillmentService {
      * 两组 CAS 同事务；任一失败整体回滚。
      */
     public Object completePickup(Integer orderId, String actor, boolean byCustomer) {
+        return complete(orderId, actor, byCustomer, "PICKUP");
+    }
+
+    public Object completeDelivery(Integer orderId, String actor) {
+        return complete(orderId, actor, false, "DELIVERY");
+    }
+
+    private Object complete(Integer orderId, String actor, boolean byCustomer, String mode) {
         if (orderId == null) {
             return ResponseUtil.badArgument();
         }
         LocalDateTime now = LocalDateTime.now(clock);
         try {
             return transactionTemplate.execute(tx -> {
-                JxcOrderFulfillment row = fulfillmentMapper.selectByOrderId(orderId);
-                if (row == null) {
-                    throw new JxcSubmitException(JxcOrderCode.STATE_NOT_ALLOWED, "订单尚未接单");
+                if (orderMapper.lockOrder(orderId) == null) {
+                    throw new JxcSubmitException(JxcOrderCode.STATE_NOT_ALLOWED, "订单不存在");
+                }
+                JxcOrderFulfillment row = fulfillmentMapper.selectByOrderIdForUpdate(orderId);
+                if (row == null || !mode.equals(row.getMode())) {
+                    throw new JxcSubmitException(JxcOrderCode.STATE_NOT_ALLOWED, "订单尚未接单或履约方式已变");
                 }
                 if (!STATE_READY.equals(row.getState())) {
                     throw new JxcSubmitException(JxcOrderCode.STATE_NOT_ALLOWED,
@@ -280,7 +256,8 @@ public class JxcFulfillmentService {
                 if (fulfillmentRows == 0 || orderRows == 0) {
                     throw new JxcSubmitException(JxcOrderCode.STATE_NOT_ALLOWED, "订单状态已变化，取餐未完成");
                 }
-                logger.info("取餐完成 orderId=" + orderId + " by=" + (byCustomer ? "customer" : actor));
+                orderMapper.setRefundReviewPending(orderId, false);
+                logger.info("订单履约完成 orderId=" + orderId + " by=" + (byCustomer ? "customer" : actor));
                 return ResponseUtil.ok(pickupData(orderId, now));
             });
         } catch (JxcSubmitException e) {

@@ -64,6 +64,8 @@ public class JxcFulfillmentO3IntegrationTest {
     private org.linlinjava.litemall.db.dao.JxcOutboxTaskMapper outboxTaskMapper;
     @Autowired
     private org.linlinjava.litemall.core.jxc.print.PrintGateway printGateway;
+    @Autowired
+    private org.linlinjava.litemall.core.jxc.print.JxcReceiptRenderer receiptRenderer;
     private OutboxWorker outboxWorker;
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -263,6 +265,16 @@ public class JxcFulfillmentO3IntegrationTest {
                 "select id from jxc_outbox_task where order_id = ? and task_type = 'PRINT:INITIAL'",
                 Integer.class, orderId);
 
+        var receiptTask = new org.linlinjava.litemall.db.domain.JxcOutboxTask();
+        receiptTask.setOrderId(orderId);
+        receiptTask.setTaskType("PRINT:INITIAL");
+        String ticket = receiptRenderer.render(receiptTask);
+        assertTrue(ticket.contains("手机尾号 0000"));
+        assertTrue(!ticket.contains("13800000000"));
+        assertTrue(ticket.indexOf("备注 分开装") > 0 && ticket.indexOf("备注 分开装") < ticket.indexOf("商品 / 规格"));
+        assertTrue(ticket.contains("测试单") && ticket.contains("模拟实付"));
+        assertTrue(ticket.contains("谢谢惠顾") && ticket.contains("门店电话 18526170272"));
+
         assertEquals(1, outboxWorker.processOnce(), "worker 应处理 1 条任务");
         Map<String, Object> task = jdbcTemplate.queryForMap(
                 "select status, result_note from jxc_outbox_task where id = ?", taskId);
@@ -273,6 +285,49 @@ public class JxcFulfillmentO3IntegrationTest {
         assertEquals(0, outboxWorker.processOnce());
         assertEquals("DONE", jdbcTemplate.queryForObject(
                 "select status from jxc_outbox_task where id = ?", String.class, taskId));
+    }
+
+    @Test
+    public void f8_providerAcknowledgementWaitsForOriginalPrintConfirmation() {
+        int orderId = paidOrderId("f8");
+        ok(fulfillmentService.accept(orderId, "admin:fixture", "req-" + RUN_ID + "-f8"));
+        var task = outboxTaskMapper.selectLatestPrint(orderId);
+        var feie = org.mockito.Mockito.mock(org.linlinjava.litemall.core.jxc.print.PrintGateway.class);
+        org.mockito.Mockito.when(feie.canQuery()).thenReturn(true);
+        org.mockito.Mockito.when(feie.print(org.mockito.ArgumentMatchers.any()))
+                .thenReturn(new org.linlinjava.litemall.core.jxc.print.PrintGateway.Submission("provider-123", null));
+        org.mockito.Mockito.when(feie.isPrinted("provider-123")).thenReturn(false, true);
+        org.springframework.test.util.ReflectionTestUtils.setField(outboxWorker, "printGateway", feie);
+        outboxWorker.setClock(fixedClock(BASE));
+
+        assertEquals(1, outboxWorker.processOnce());
+        assertEquals(0, outboxWorker.processOnce());
+        assertEquals("SUBMITTED", outboxTaskMapper.selectUnresolvedPrint(orderId).getStatus());
+        assertEquals("provider-123", outboxTaskMapper.selectLatestPrint(orderId).getProviderOrderId());
+        assertEquals(0, outboxTaskMapper.resolveUnknownPrint(orderId, task.getId(), false, BASE));
+        outboxWorker.setClock(fixedClock(BASE.plusSeconds(11)));
+        outboxWorker.querySubmittedPrints();
+        assertEquals("SUBMITTED", outboxTaskMapper.selectLatestPrint(orderId).getStatus());
+        outboxWorker.setClock(fixedClock(BASE.plusSeconds(22)));
+        outboxWorker.querySubmittedPrints();
+        assertEquals("DONE", outboxTaskMapper.selectLatestPrint(orderId).getStatus());
+        org.mockito.Mockito.verify(feie).print(org.mockito.ArgumentMatchers.any());
+    }
+
+    @Test
+    public void f9_interruptedPrintDoesNotRetryAndNeedsManualResolution() {
+        int orderId = paidOrderId("f9");
+        ok(fulfillmentService.accept(orderId, "admin:fixture", "req-" + RUN_ID + "-f9"));
+        var task = outboxTaskMapper.selectLatestPrint(orderId);
+        assertEquals(1, outboxTaskMapper.lease(task.getId(), BASE.minusMinutes(3)));
+        outboxWorker.setClock(fixedClock(BASE));
+
+        assertEquals(0, outboxWorker.processOnce());
+        assertEquals("UNKNOWN", outboxTaskMapper.selectUnresolvedPrint(orderId).getStatus());
+        assertEquals(0, outboxTaskMapper.resolveUnknownPrint(orderId + 1, task.getId(), false, BASE));
+        assertEquals(1, outboxTaskMapper.resolveUnknownPrint(orderId, task.getId(), false, BASE));
+        assertEquals("FAILED", outboxTaskMapper.selectLatestPrint(orderId).getStatus());
+        assertEquals(0, outboxWorker.processOnce());
     }
 
     @Test
@@ -360,7 +415,7 @@ public class JxcFulfillmentO3IntegrationTest {
 
     private String body(String key, int cartId) {
         return "{\"submitKey\":\"" + key + "\",\"mode\":\"pickup\",\"cartIds\":[" + cartId + "],"
-                + "\"addressId\":" + addressA + ",\"contactPhone\":\"13800000000\"}";
+                + "\"addressId\":" + addressA + ",\"contactPhone\":\"13800000000\",\"message\":\"分开装\"}";
     }
 
     @SuppressWarnings("unchecked")

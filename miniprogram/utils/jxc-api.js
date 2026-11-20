@@ -1,5 +1,6 @@
 const CONFIG = require('../config.js')
 const { normalizeMedia } = require('./jxc-media')
+const { ensureCloudInitialized } = require('./jxc-cloud')
 
 /**
  * 津乡厨后端请求封装。
@@ -40,6 +41,8 @@ function settle(resolve, data) {
  */
 function viaContainer(path, opts, header) {
   return new Promise((resolve, reject) => {
+    // 首页不需要请求。首次访问后端时初始化，并始终早于 callContainer。
+    ensureCloudInitialized()
     wx.cloud.callContainer({
       config: { env: CONFIG.cloud.env },
       path,
@@ -90,7 +93,7 @@ function raw(path, options) {
   }
   // 云托管优先；链路不可用（未 init、服务未开 MINIAPP 调用、基础库过低等）时回落 HTTPS，
   // 保证开发版/体验版不会因为内部链路问题整体打不开。config.cloud.fallbackToHttp=false 可关闭回落。
-  return viaContainer(path, opts, header).catch((err) => {
+  return Promise.resolve().then(() => viaContainer(path, opts, header)).catch((err) => {
     if (CONFIG.cloud && CONFIG.cloud.fallbackToHttp === false) {
       throw err
     }

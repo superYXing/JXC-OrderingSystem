@@ -20,7 +20,10 @@
     "compileHotReLoad": true,
     "useMultiFrameRuntime": true,
     "babelSetting": {
-      "ignore": [],
+      "ignore": [
+      { "type": "folder", "value": "scripts" },
+      { "type": "folder", "value": "tests" }
+    ],
       "disablePlugins": [],
       "outputPath": ""
     },
@@ -65,7 +68,10 @@
   },
   "appid": "wxf8517adfb4f761ba",
   "packOptions": {
-    "ignore": [],
+    "ignore": [
+      { "type": "folder", "value": "scripts" },
+      { "type": "folder", "value": "tests" }
+    ],
     "include": []
   }
 }

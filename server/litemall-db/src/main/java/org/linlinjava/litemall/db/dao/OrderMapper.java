@@ -6,10 +6,14 @@ import org.linlinjava.litemall.db.domain.OrderVo;
 
 import java.time.LocalDateTime;
 import java.util.List;
-import java.util.Map;
 
 public interface OrderMapper {
     int updateWithOptimisticLocker(@Param("lastUpdateTime") LocalDateTime lastUpdateTime, @Param("order") LitemallOrder order);
-    List<Map> getOrderIds(@Param("query") String query, @Param("orderByClause") String orderByClause);
-    List<OrderVo> getOrderList(@Param("query") String query, @Param("orderByClause") String orderByClause);
+    List<Integer> getOrderIds(@Param("nickname") String nickname, @Param("consignee") String consignee,
+                              @Param("orderSn") String orderSn, @Param("start") LocalDateTime start,
+                              @Param("end") LocalDateTime end, @Param("statuses") List<Short> statuses,
+                              @Param("sortById") boolean sortById, @Param("ascending") boolean ascending);
+
+    List<OrderVo> getOrderList(@Param("ids") List<Integer> ids, @Param("sortById") boolean sortById,
+                               @Param("ascending") boolean ascending);
 }

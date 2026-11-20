@@ -13,6 +13,7 @@ public class JxcRefundRecord {
     private String status;
     private String requestId;
     private String actor;
+    private String reason;
     private LocalDateTime createdAt;
     private LocalDateTime updatedAt;
 
@@ -34,6 +35,8 @@ public class JxcRefundRecord {
     public void setRequestId(String requestId) { this.requestId = requestId; }
     public String getActor() { return actor; }
     public void setActor(String actor) { this.actor = actor; }
+    public String getReason() { return reason; }
+    public void setReason(String reason) { this.reason = reason; }
     public LocalDateTime getCreatedAt() { return createdAt; }
     public void setCreatedAt(LocalDateTime createdAt) { this.createdAt = createdAt; }
     public LocalDateTime getUpdatedAt() { return updatedAt; }

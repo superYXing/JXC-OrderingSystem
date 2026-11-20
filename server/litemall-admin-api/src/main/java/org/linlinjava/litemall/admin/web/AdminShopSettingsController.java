@@ -19,16 +19,19 @@ public class AdminShopSettingsController {
         this.policy = policy;
     }
 
-    public record Settings(String openTime, String closeTime, Boolean paused, Integer payMinutes) {}
+    public record Settings(String openTime, String closeTime, Boolean paused, Integer payMinutes,
+                           Integer pickupRefundMinutes, Integer deliveryRefundMinutes) {}
 
     @GetMapping("/shop-settings")
     @RequiresPermissions("admin:shop-settings:read")
     @RequiresPermissionsDesc(menu = {"门店设置", "营业设置"}, button = "读取")
     public Object read() {
         var settings = policy.operating();
+        var refund = policy.refundWindows();
         return ResponseUtil.ok(Map.of("openTime", settings.openTime().toString(),
                 "closeTime", settings.closeTime().toString(), "paused", settings.paused(),
-                "payMinutes", settings.payMinutes()));
+                "payMinutes", settings.payMinutes(), "pickupRefundMinutes", refund.pickupMinutes(),
+                "deliveryRefundMinutes", refund.deliveryMinutes(), "deliveryFee", policy.getFreight()));
     }
 
     @PostMapping("/shop-settings")
@@ -38,7 +41,9 @@ public class AdminShopSettingsController {
         if (settings.openTime() == null || !settings.openTime().matches("[0-9]{2}:[0-9]{2}")
                 || settings.closeTime() == null || !settings.closeTime().matches("[0-9]{2}:[0-9]{2}")
                 || settings.paused() == null || settings.payMinutes() == null
-                || settings.payMinutes() < 1 || settings.payMinutes() > 1440) {
+                || settings.payMinutes() < 1 || settings.payMinutes() > 1440
+                || !validRefundWindow(settings.pickupRefundMinutes())
+                || !validRefundWindow(settings.deliveryRefundMinutes())) {
             return ResponseUtil.badArgumentValue();
         }
         LocalTime open;
@@ -50,7 +55,14 @@ public class AdminShopSettingsController {
             return ResponseUtil.badArgumentValue();
         }
         policy.save(new JxcShopPolicy.Operating(open, close, settings.paused(), settings.payMinutes()));
+        var previous = policy.refundWindows();
+        policy.saveRefundWindows(new JxcShopPolicy.RefundWindows(
+                settings.pickupRefundMinutes() == null ? previous.pickupMinutes() : settings.pickupRefundMinutes(),
+                settings.deliveryRefundMinutes() == null ? previous.deliveryMinutes() : settings.deliveryRefundMinutes()));
         return read();
+    }
+    private static boolean validRefundWindow(Integer minutes) {
+        return minutes == null || minutes >= 0 && minutes <= 1440;
     }
 }
 

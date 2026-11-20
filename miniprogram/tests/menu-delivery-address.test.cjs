@@ -59,11 +59,13 @@ test('跑腿使用无坐标的已填地址报价，允许修改联系电话再�
   assert.equal(page.data.freight, '6.80')
   assert.equal(page.data.payable, '24.22')
   page.onPhone({ detail: { value: '13900000000' } })
+  page.onMessage({ detail: { value: '  鸡腿单独装  ' } })
   await page.submit()
   const submit = requests.find((req) => req.path === '/wx/order/submit').data
   assert.equal(submit.addressId, address.id)
   assert.equal(submit.quoteId, 'quote-1')
   assert.equal(submit.contactPhone, '13900000000')
+  assert.equal(submit.message, '鸡腿单独装')
   assert.deepEqual(Array.from(submit.cartIds), [17])
 })
 

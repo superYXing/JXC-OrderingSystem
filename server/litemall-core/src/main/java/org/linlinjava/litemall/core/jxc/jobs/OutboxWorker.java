@@ -3,6 +3,7 @@ package org.linlinjava.litemall.core.jxc.jobs;
 import org.linlinjava.litemall.core.jxc.notify.NotifyGateway;
 import org.linlinjava.litemall.core.jxc.notify.NotifyUnknownException;
 import org.linlinjava.litemall.core.jxc.print.PrintGateway;
+import org.linlinjava.litemall.core.jxc.print.PrintResultUnknownException;
 import org.linlinjava.litemall.db.dao.JxcFulfillmentMapper;
 import org.linlinjava.litemall.db.dao.JxcOutboxTaskMapper;
 import org.linlinjava.litemall.db.domain.JxcOrderFulfillment;
@@ -63,6 +64,7 @@ public class OutboxWorker {
     public void scheduledRun() {
         try {
             processOnce();
+            querySubmittedPrints();
         } catch (Exception e) {
             logger.error("outbox 消费任务执行失败", e);
         }
@@ -71,9 +73,11 @@ public class OutboxWorker {
     /** 消费一批 PENDING 任务，返回实际处理的条数（供测试与手动触发）。 */
     public int processOnce() {
         LocalDateTime now = LocalDateTime.now(clock);
-        List<JxcOutboxTask> tasks = outboxTaskMapper.selectPending(20);
+        outboxTaskMapper.expirePrintLeases(now.minusMinutes(2), now);
+        List<JxcOutboxTask> tasks = outboxTaskMapper.selectPending(printGateway.canQuery() ? 5 : 20);
         int processed = 0;
         for (JxcOutboxTask task : tasks) {
+            now = LocalDateTime.now(clock);
             int leased = outboxTaskMapper.lease(task.getId(), now);
             if (leased == 0) {
                 continue; // 被其它 worker 抢走
@@ -81,10 +85,13 @@ public class OutboxWorker {
             try {
                 if (task.getTaskType() != null && task.getTaskType().startsWith("NOTIFY:")) {
                     handleNotify(task, now);
+                } else if (task.getTaskType() != null && task.getTaskType().startsWith("PRINT:")) {
+                    handlePrint(task);
                 } else {
-                    String note = printGateway.print(task);
-                    outboxTaskMapper.markDone(task.getId(), note, now);
+                    outboxTaskMapper.markFailed(task.getId(), "不支持的任务类型", now);
                 }
+            } catch (PrintResultUnknownException e) {
+                outboxTaskMapper.markUnknown(task.getId(), e.getMessage(), LocalDateTime.now(clock));
             } catch (Exception e) {
                 logger.error("outbox 任务处理失败 id=" + task.getId(), e);
                 outboxTaskMapper.markFailed(task.getId(), String.valueOf(e.getMessage()), now);
@@ -92,6 +99,35 @@ public class OutboxWorker {
             processed++;
         }
         return processed;
+    }
+
+    private void handlePrint(JxcOutboxTask task) {
+        var submission = printGateway.print(task);
+        LocalDateTime now = LocalDateTime.now(clock);
+        if (submission.providerOrderId() == null) {
+            outboxTaskMapper.markDone(task.getId(), submission.note(), now);
+        } else {
+            try {
+                outboxTaskMapper.markPrintSubmitted(task.getId(), submission.providerOrderId(), now);
+            } catch (RuntimeException e) {
+                throw new PrintResultUnknownException("飞鹅应答未成功保存，需核对设备");
+            }
+        }
+    }
+
+    public void querySubmittedPrints() {
+        if (!printGateway.canQuery()) {
+            return;
+        }
+        for (JxcOutboxTask task : outboxTaskMapper.selectPrintsToQuery(LocalDateTime.now(clock).minusSeconds(10))) {
+            boolean printed = false;
+            try {
+                printed = printGateway.isPrinted(task.getProviderOrderId());
+            } catch (RuntimeException e) {
+                logger.warn("暂时无法核对飞鹅任务 id={}", task.getId());
+            }
+            outboxTaskMapper.recordPrintQuery(task.getId(), printed, LocalDateTime.now(clock));
+        }
     }
 
     /** 可以取餐提醒：发送前复核订单仍为可取餐；结果未知保留 UNKNOWN，不盲目重发。 */

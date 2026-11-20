@@ -91,6 +91,18 @@ public interface JxcOrderMapper {
     /** 订单行锁（写操作统一先锁 order，再锁 fulfillment/payment）。 */
     Integer lockOrder(@Param("orderId") Integer orderId);
 
+    String selectSubmittedMode(@Param("orderId") Integer orderId);
+
+    java.math.BigDecimal selectMemberDiscount(@Param("orderId") Integer orderId);
+
+    LocalDateTime selectAutoRefundUntil(@Param("orderId") Integer orderId);
+
+    int saveAutoRefundUntil(@Param("orderId") Integer orderId, @Param("until") LocalDateTime until);
+
+    boolean isRefundReviewPending(@Param("orderId") Integer orderId);
+
+    int setRefundReviewPending(@Param("orderId") Integer orderId, @Param("pending") boolean pending);
+
     /** 未付款顾客取消 CAS：101 → 102。库存释放由服务层在同一事务执行一次。 */
     int markCustomerCancelUnpaid(@Param("orderId") Integer orderId,
                                  @Param("endTime") LocalDateTime endTime);
@@ -145,7 +157,10 @@ public interface JxcOrderMapper {
     /**
      * 到期未付款的订单 id（截止时间已过且仍未付款）。
      */
-    List<Integer> selectExpiredOrderIds(@Param("now") LocalDateTime now, @Param("limit") int limit);
+    List<Integer> selectExpiredOrderIds(@Param("now") LocalDateTime now, @Param("afterId") int afterId,
+                                        @Param("limit") int limit);
+
+    Integer lockExpiredOrder(@Param("orderId") Integer orderId, @Param("now") LocalDateTime now);
 
     // -------------------------------------------------------------- O3 自取履约状态 CAS
 

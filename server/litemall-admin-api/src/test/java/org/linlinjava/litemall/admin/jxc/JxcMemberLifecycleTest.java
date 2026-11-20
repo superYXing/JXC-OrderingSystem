@@ -44,8 +44,8 @@ public class JxcMemberLifecycleTest {
     private static final java.util.concurrent.atomic.AtomicInteger USER_SEQ =
             new java.util.concurrent.atomic.AtomicInteger();
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
-    /** 与迁移预置的固定共享码一致。 */
-    private static final String SHARED_CODE = "JXC1001";
+    /** 使用隔离库已配置的测试共享码。 */
+    private static final String SHARED_CODE = System.getenv().getOrDefault("JXC_TEST_MEMBER_CODE", "TEST-MEMBER-CODE");
 
     @Autowired
     private JxcMemberService memberService;

@@ -84,35 +84,13 @@ public class WxOrderController {
      */
     @PostMapping("cancel")
     public Object cancel(@LoginUser Integer userId, @RequestBody String body) {
-        // O4 适配：带 requestId 的新客户端走取消/退款预算链路；旧客户端保留上游语义
         String requestId = org.linlinjava.litemall.core.util.JacksonUtil.parseString(body, "requestId");
-        if (requestId != null && !requestId.isBlank()) {
-            Integer orderId = org.linlinjava.litemall.core.util.JacksonUtil.parseInteger(body, "orderId");
-            String reason = org.linlinjava.litemall.core.util.JacksonUtil.parseString(body, "reason");
-            Object result = jxcOrderCancelService.customerCancel(userId, orderId, requestId, reason);
-            if (result instanceof java.util.Map<?, ?> outer
-                    && outer.get("data") instanceof java.util.Map<?, ?> inner
-                    && "AUTO_REFUND_FULL".equals(inner.get("action"))) {
-                int amountFen = ((Number) inner.get("amountFen")).intValue();
-                Object refund = jxcRefundService.apply(orderId, amountFen,
-                        org.linlinjava.litemall.core.jxc.JxcRefundService.PURPOSE_CANCEL,
-                        requestId + ":refund", "customer:" + userId);
-                if (refund instanceof java.util.Map<?, ?> rOuter
-                        && rOuter.get("data") instanceof java.util.Map<?, ?> rdata
-                        && rdata.get("refundId") != null) {
-                    var record = jxcRefundRecordMapper.findById((String) rdata.get("refundId"));
-                    if (record != null) {
-                        String behavior = jxcRefundService.behavior();
-                        jxcRefundService.handleReceipt(record.getOutRefundNo(),
-                                "unknown".equals(behavior) ? "UNKNOWN"
-                                        : ("failed".equals(behavior) ? "FAILED" : "SUCCESS"));
-                    }
-                    ((java.util.Map<String, Object>) outer.get("data")).put("refund", rdata);
-                }
-            }
-            return result;
+        Integer orderId = org.linlinjava.litemall.core.util.JacksonUtil.parseInteger(body, "orderId");
+        String reason = org.linlinjava.litemall.core.util.JacksonUtil.parseString(body, "reason");
+        if (requestId == null || requestId.isBlank()) {
+            requestId = "legacy-cancel-" + orderId;
         }
-        return wxOrderService.cancel(userId, body);
+        return jxcOrderCancelService.customerCancel(userId, orderId, requestId, reason);
     }
 
     /**
@@ -124,7 +102,7 @@ public class WxOrderController {
      */
     @PostMapping("prepay")
     public Object prepay(@LoginUser Integer userId, @RequestBody String body, HttpServletRequest request) {
-        return wxOrderService.prepay(userId, body, request);
+        return org.linlinjava.litemall.core.jxc.JxcOrderCode.stateNotAllowed("请更新小程序后在订单页付款");
     }
 
     /**
@@ -136,7 +114,7 @@ public class WxOrderController {
      */
     @PostMapping("h5pay")
     public Object h5pay(@LoginUser Integer userId, @RequestBody String body, HttpServletRequest request) {
-        return wxOrderService.h5pay(userId, body, request);
+        return org.linlinjava.litemall.core.jxc.JxcOrderCode.stateNotAllowed("请在小程序订单页付款");
     }
 
     /**
@@ -151,7 +129,8 @@ public class WxOrderController {
      */
     @PostMapping("pay-notify")
     public Object payNotify(HttpServletRequest request, HttpServletResponse response) {
-        return wxOrderService.payNotify(request, response);
+        response.setStatus(410);
+        return null;
     }
 
     /**
@@ -163,7 +142,7 @@ public class WxOrderController {
      */
     @PostMapping("refund")
     public Object refund(@LoginUser Integer userId, @RequestBody String body) {
-        return wxOrderService.refund(userId, body);
+        return cancel(userId, body);
     }
 
     /**

@@ -1,14 +1,11 @@
 package org.linlinjava.litemall.wx.web;
 
 import org.linlinjava.litemall.core.jxc.JxcFulfillmentService;
-import org.linlinjava.litemall.core.jxc.JxcOrderCancelService;
 import org.linlinjava.litemall.core.jxc.JxcOrderCode;
-import org.linlinjava.litemall.core.jxc.JxcRefundService;
 import org.linlinjava.litemall.core.util.JacksonUtil;
 import org.linlinjava.litemall.core.util.ResponseUtil;
-import org.linlinjava.litemall.db.dao.JxcDeliveryTaskMapper;
+import org.linlinjava.litemall.db.dao.JxcOrderMapper;
 import org.linlinjava.litemall.db.dao.JxcRefundRecordMapper;
-import org.linlinjava.litemall.db.domain.JxcDeliveryTask;
 import org.linlinjava.litemall.db.domain.JxcOrderFulfillment;
 import org.linlinjava.litemall.db.domain.LitemallOrder;
 import org.linlinjava.litemall.db.service.LitemallOrderService;
@@ -24,26 +21,11 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 
-/**
- * O4 顾客侧订单动作（类名与 admin 端 JxcOrderActionController 区分）（补充契约 §6）。
- *
- * - POST /wx/order/cancel {orderId, requestId, reason}：未付款关单；未接单自动全退；
- *   已接单只提审核；已取货拒绝（联系商家）。
- * - POST /wx/order/cancel-fee/request：配送单取消取消费（生成 WAIT_CUSTOMER 确认）。
- * - POST /wx/order/cancel-fee/confirm {orderId, confirmationId, requestId}：确认后按快照退差额。
- * - GET/POST /wx/order/jxc-detail：聚合状态 + actions[]（顾客侧白名单）。
- *
- * 顾客只能操作本人订单（服务端逐单校验）；自动退款走独立预算服务，
- * 不绕回旧整单退款入口。
- */
+/** 顾客本人订单履约、退款流水和操作入口。 */
 @RestController
 @RequestMapping("/wx/order")
 public class JxcCustomerOrderController {
 
-    @Autowired
-    private JxcOrderCancelService cancelService;
-    @Autowired
-    private JxcRefundService refundService;
     @Autowired
     private JxcFulfillmentService fulfillmentService;
     @Autowired
@@ -51,27 +33,9 @@ public class JxcCustomerOrderController {
     @Autowired
     private LitemallOrderService orderService;
     @Autowired
-    private JxcDeliveryTaskMapper deliveryTaskMapper;
+    private JxcOrderMapper orders;
     @Autowired
     private JxcRefundRecordMapper refundRecordMapper;
-
-    @PostMapping("cancel-fee/request")
-    public Object cancelFeeRequest(@LoginUser Integer userId, @RequestBody String body) {
-        Integer orderId = JacksonUtil.parseInteger(body, "orderId");
-        String requestId = JacksonUtil.parseString(body, "requestId");
-        return cancelService.requestCancelFee(userId, orderId, requestId);
-    }
-
-    @PostMapping("cancel-fee/confirm")
-    public Object cancelFeeConfirm(@LoginUser Integer userId, @RequestBody String body) {
-        Integer orderId = JacksonUtil.parseInteger(body, "orderId");
-        Integer confirmationId = JacksonUtil.parseInteger(body, "confirmationId");
-        String requestId = JacksonUtil.parseString(body, "requestId");
-        if (confirmationId == null) {
-            return ResponseUtil.badArgument();
-        }
-        return cancelService.confirmCancelFee(userId, orderId, confirmationId, requestId);
-    }
 
     /**
      * 「可以取餐」订阅登记：仅本人已付款、尚未备好的自取订单。
@@ -126,21 +90,13 @@ public class JxcCustomerOrderController {
             data.put("fulfillment", f);
         }
 
-        JxcDeliveryTask task = deliveryTaskMapper.selectByOrderId(orderId);
-        if (task != null) {
-            Map<String, Object> t = new LinkedHashMap<>();
-            t.put("status", task.getStatus());
-            t.put("quotedFen", task.getQuotedFen());
-            t.put("cancelFeeFen", task.getCancelFeeFen());
-            data.put("deliveryTask", t);
-        }
-
         List<Map<String, Object>> refunds = new ArrayList<>();
         for (var record : refundRecordMapper.selectByOrder(orderId)) {
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("amountFen", record.getAmountFen());
             r.put("purpose", record.getPurpose());
             r.put("status", record.getStatus());
+            r.put("reason", record.getReason());
             refunds.add(r);
         }
         data.put("refunds", refunds);
@@ -152,8 +108,8 @@ public class JxcCustomerOrderController {
             actions.add("PAY");
             actions.add("CANCEL");
         } else if (status == 201) {
-            actions.add("CANCEL");
-            if (fulfillment != null && "READY".equals(fulfillment.getState())) {
+            if (!orders.isRefundReviewPending(orderId)) actions.add("CANCEL");
+            if (fulfillment != null && "PICKUP".equals(fulfillment.getMode()) && "READY".equals(fulfillment.getState())) {
                 actions.add("PICKUP_COMPLETE");
             }
         } else if (status == 202) {

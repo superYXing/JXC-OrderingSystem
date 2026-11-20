@@ -4,7 +4,7 @@
 --
 -- 1) jxc_member_profile：每人一条会员资料，主键即 litemall_user.id；
 --    状态 NORMAL/ACTIVE/DISABLED/EXPIRED，到期由服务端按 expires_on 实时判断，不依赖定时器改状态。
--- 2) jxc_member_shared_code：固定共享激活码（默认 JXC1001），只由服务端读取，不经任何接口输出。
+-- 2) jxc_member_shared_code：共享激活码（部署时设置并启用），只由服务端读取，不经任何接口输出。
 -- 3) jxc_member_audit：开通/停用/恢复/修改的审计与幂等键，(user_id, request_id) 唯一。
 --    审计表不记录激活码明文。
 
@@ -30,7 +30,7 @@ CREATE TABLE IF NOT EXISTS jxc_member_shared_code (
 ) ENGINE = InnoDB DEFAULT CHARSET = utf8mb4 COMMENT = '会员共享激活码';
 
 INSERT INTO jxc_member_shared_code (id, code, enabled, updated_at)
-VALUES (1, 'JXC1001', 1, NOW())
+VALUES (1, '', 0, NOW())
 ON DUPLICATE KEY UPDATE id = id;
 
 CREATE TABLE IF NOT EXISTS jxc_member_audit (

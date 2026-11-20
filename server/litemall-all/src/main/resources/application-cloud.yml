@@ -24,8 +24,26 @@ spring:
 # 只有演示环境才在云托管控制台把 JXC_PAY_MOCK 设为 true；这里显式绑定变量，
 # 否则环境变量不会被读到，改了也不生效。
 jxc:
+  print:
+    feie-enabled: ${JXC_PRINT_FEIE_ENABLED:false}
+    feie-user: ${JXC_PRINT_FEIE_USER:}
+    feie-ukey: ${JXC_PRINT_FEIE_UKEY:}
+    feie-sn: ${JXC_PRINT_FEIE_SN:}
+  shop:
+    freight: ${JXC_SHOP_FREIGHT:6.80}
+  refund:
+    mock-enabled: ${JXC_REFUND_MOCK:false}
   pay:
     mock-enabled: ${JXC_PAY_MOCK:false}
+    wechat-enabled: ${JXC_WXPAY_ENABLED:false}
+    merchant-id: ${JXC_WXPAY_MCHID:}
+    merchant-serial: ${JXC_WXPAY_MERCHANT_SERIAL:}
+    private-key-base64: ${JXC_WXPAY_PRIVATE_KEY_BASE64:}
+    api-v3-key: ${JXC_WXPAY_API_V3_KEY:}
+    public-key-id: ${JXC_WXPAY_PUBLIC_KEY_ID:}
+    public-key-base64: ${JXC_WXPAY_PUBLIC_KEY_BASE64:}
+    payment-notify-url: ${JXC_WXPAY_PAYMENT_NOTIFY_URL:}
+    refund-notify-url: ${JXC_WXPAY_REFUND_NOTIFY_URL:}
 
 # 云托管按请求量伸缩，定时任务在多实例下会重复执行：
 # 先在单实例范围保留，扩到多实例前需要把订单超时等任务挪到分布式调度。

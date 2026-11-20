@@ -1,26 +1,24 @@
-# 依赖与构建产物
 node_modules/
 miniprogram_npm/
 target/
 dist/
-*.iml
-.idea/
-.vscode/
-
-# 本地运行产物与日志
 logs/
 *.log
-storage/
-
-# 小程序开发者工具私有配置（含真实 AppID 等本机信息）
-miniprogram/project.private.config.json
-
-# 本地环境与凭据
-infra/local/.env
-*.local.yml
-*.key
-scrests/
-
-# 系统文件
+/.vscode/
+.idea/
+*.iml
 .DS_Store
 Thumbs.db
+project.private.config.json
+.env
+.env.*
+!.env.example
+*.local.yml
+*.key
+*.pem
+*.p12
+*.pfx
+*.jks
+/storage/
+/server/storage/
+/server/litemall-*/storage/

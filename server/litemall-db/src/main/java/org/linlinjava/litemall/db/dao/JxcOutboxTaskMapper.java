@@ -20,8 +20,21 @@ public interface JxcOutboxTaskMapper {
 
     List<JxcOutboxTask> selectPending(@Param("limit") int limit);
 
-    /** 订单下结果未知的打印任务（补打前先查原单，不盲目重提）。 */
-    JxcOutboxTask selectUnknownByOrder(@Param("orderId") Integer orderId);
+    JxcOutboxTask selectUnresolvedPrint(@Param("orderId") Integer orderId);
+
+    JxcOutboxTask selectLatestPrint(@Param("orderId") Integer orderId);
+
+    int markPrintSubmitted(@Param("id") int id, @Param("providerOrderId") String providerOrderId,
+                           @Param("now") LocalDateTime now);
+
+    List<JxcOutboxTask> selectPrintsToQuery(@Param("before") LocalDateTime before);
+
+    int recordPrintQuery(@Param("id") int id, @Param("printed") boolean printed, @Param("now") LocalDateTime now);
+
+    int expirePrintLeases(@Param("before") LocalDateTime before, @Param("now") LocalDateTime now);
+
+    int resolveUnknownPrint(@Param("orderId") int orderId, @Param("id") int id, @Param("printed") boolean printed,
+                            @Param("now") LocalDateTime now);
 
     /** 租约 CAS：仅 PENDING → PROCESSING，保证多 worker 只有一个消费。 */
     int lease(@Param("id") Integer id, @Param("leasedAt") LocalDateTime leasedAt);

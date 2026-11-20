@@ -31,6 +31,28 @@ public class JxcShopPolicy {
 
     public record Operating(LocalTime openTime, LocalTime closeTime, boolean paused, int payMinutes) {}
 
+    public record RefundWindows(int pickupMinutes, int deliveryMinutes) {}
+
+    private static final String REFUND_WINDOWS_KEY = "jxc_shop_refund_windows";
+
+    public RefundWindows refundWindows() {
+        String saved = config.queryValue(REFUND_WINDOWS_KEY);
+        if (saved == null) {
+            return new RefundWindows(5, 5);
+        }
+        String[] minutes = saved.split(",");
+        return new RefundWindows(Integer.parseInt(minutes[0]), Integer.parseInt(minutes[1]));
+    }
+
+    public synchronized void saveRefundWindows(RefundWindows windows) {
+        String value = windows.pickupMinutes() + "," + windows.deliveryMinutes();
+        if (config.queryValue(REFUND_WINDOWS_KEY) == null) {
+            config.addConfig(REFUND_WINDOWS_KEY, value);
+        } else {
+            config.updateConfig(java.util.Map.of(REFUND_WINDOWS_KEY, value));
+        }
+    }
+
     public Operating operating() {
         String saved = config.queryValue(SETTINGS_KEY);
         if (saved == null) return new Operating(openTime, closeTime, false, payMinutes);

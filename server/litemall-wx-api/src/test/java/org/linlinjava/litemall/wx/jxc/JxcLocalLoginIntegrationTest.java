@@ -8,6 +8,7 @@ import org.linlinjava.litemall.wx.Application;
 import org.linlinjava.litemall.wx.dto.UserInfo;
 import org.linlinjava.litemall.wx.dto.WxLoginInfo;
 import org.linlinjava.litemall.wx.web.WxAuthController;
+import org.linlinjava.litemall.wx.service.UserTokenManager;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
@@ -23,6 +24,8 @@ import java.util.Map;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertNotEquals;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
+import static org.junit.jupiter.api.Assertions.assertNull;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -54,6 +57,9 @@ public class JxcLocalLoginIntegrationTest {
     private JdbcTemplate jdbcTemplate;
 
     @Autowired
+    private UserTokenManager tokens;
+
+    @Autowired
     private ConfigurableEnvironment environment;
 
     /** 微信接口一律失败：模拟"没有 AppSecret"的真实情况。 */
@@ -68,6 +74,7 @@ public class JxcLocalLoginIntegrationTest {
             environment.getPropertySources().remove(source.getName());
             source = null;
         }
+        jdbcTemplate.update("delete s from jxc_wx_session s join litemall_user u on s.user_id = u.id where u.weixin_openid = ?", OPEN_ID);
         jdbcTemplate.update("delete from litemall_user where weixin_openid = ?", OPEN_ID);
     }
 
@@ -148,6 +155,34 @@ public class JxcLocalLoginIntegrationTest {
 
         assertEquals(firstId, secondId, "不同 code 必须复用同一本地账号");
         assertEquals(1, countLocalUsers(), "不允许每次登录新建一行");
+    }
+
+    @Test
+    void logoutRevokesOnlyCurrentSessionAndDisabledAccountLosesAccess() {
+        switchLocalLogin(true);
+        String first = (String) asMap(asMap(authController.loginByWeixin(
+                request("code-1"), new MockHttpServletRequest())).get("data")).get("token");
+        String second = (String) asMap(asMap(authController.loginByWeixin(
+                request("code-2"), new MockHttpServletRequest())).get("data")).get("token");
+        Integer userId = tokens.getUserId(first);
+        assertNotNull(userId);
+        assertEquals(userId, tokens.getUserId(second));
+        assertEquals(0, asMap(authController.logout(userId, first)).get("errno"));
+        assertNull(tokens.getUserId(first));
+        assertEquals(userId, tokens.getUserId(second));
+
+        var cloud = new org.springframework.mock.env.MockEnvironment();
+        cloud.setActiveProfiles("cloud", "local");
+        assertThrows(IllegalStateException.class, () -> new UserTokenManager(jdbcTemplate, cloud, ""));
+        byte[] newKey = new byte[32];
+        new java.security.SecureRandom().nextBytes(newKey);
+        var rotated = new UserTokenManager(jdbcTemplate, cloud, java.util.Base64.getEncoder().encodeToString(newKey));
+        assertNull(rotated.getUserId(second));
+
+        jdbcTemplate.update("update litemall_user set status = 1 where id = ?", userId);
+        assertNull(tokens.getUserId(second));
+        assertNotEquals(0, asMap(authController.loginByWeixin(
+                request("code-disabled"), new MockHttpServletRequest())).get("errno"));
     }
 
     @Test

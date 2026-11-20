@@ -162,25 +162,31 @@
           and (pay_deadline is null or pay_deadline &gt;= #{now})
     </update>
 
+    <sql id="expiredUnpaidOrder">
+        order_status = 101 and deleted = 0 and pay_deadline &lt; #{now}
+    </sql>
+
     <!-- 超时关单 CAS：未付款且截止时间已过才推进；NULL 截止时间的历史单永不自动关单 -->
     <update id="markAutoCancel">
         update litemall_order
         set order_status = 103,
             end_time = #{endTime}
-        where id = #{orderId}
-          and order_status = 101
-          and pay_deadline is not null
-          and pay_deadline &lt; #{now}
+        where id = #{orderId} and <include refid="expiredUnpaidOrder"/>
     </update>
 
     <select id="selectExpiredOrderIds" resultType="java.lang.Integer">
         select id
         from litemall_order
-        where order_status = 101
-          and pay_deadline is not null
-          and pay_deadline &lt; #{now}
+        where id &gt; #{afterId} and <include refid="expiredUnpaidOrder"/>
         order by id
         limit #{limit}
+    </select>
+
+    <select id="lockExpiredOrder" resultType="java.lang.Integer">
+        select id
+        from litemall_order
+        where id = #{orderId} and <include refid="expiredUnpaidOrder"/>
+        for update
     </select>
 
     <!-- O3：取餐完成 CAS（顾客确认 401 / 店主补记 402），均要求已付款 201 -->
@@ -204,6 +210,30 @@
     <select id="lockOrder" resultType="java.lang.Integer">
         select id from litemall_order where id = #{orderId} for update
     </select>
+
+    <select id="selectSubmittedMode" resultType="java.lang.String">
+        select mode from jxc_order_submit where order_id = #{orderId} order by id desc limit 1
+    </select>
+
+    <select id="selectMemberDiscount" resultType="java.math.BigDecimal">
+        select member_discount from litemall_order where id = #{orderId}
+    </select>
+
+    <select id="selectAutoRefundUntil" resultType="java.time.LocalDateTime">
+        select auto_refund_until from litemall_order where id = #{orderId}
+    </select>
+
+    <update id="saveAutoRefundUntil">
+        update litemall_order set auto_refund_until = #{until} where id = #{orderId}
+    </update>
+
+    <select id="isRefundReviewPending" resultType="java.lang.Boolean">
+        select jxc_refund_review from litemall_order where id = #{orderId}
+    </select>
+
+    <update id="setRefundReviewPending">
+        update litemall_order set jxc_refund_review = #{pending} where id = #{orderId}
+    </update>
 
     <update id="markCustomerCancelUnpaid">
         update litemall_order

@@ -22,6 +22,11 @@ spring:
 #   2. openid 固定，不按 code 派生，否则每次 wx.login 都会新建用户；
 #   3. 缺 userInfo 仍按参数错误拒绝，兜底不放宽任何校验。
 jxc:
+  print:
+    feie-enabled: ${JXC_PRINT_FEIE_ENABLED:false}
+    feie-user: ${JXC_PRINT_FEIE_USER:}
+    feie-ukey: ${JXC_PRINT_FEIE_UKEY:}
+    feie-sn: ${JXC_PRINT_FEIE_SN:}
   local-login:
     enabled: ${JXC_LOCAL_LOGIN:true}
     open-id: local_dev_openid

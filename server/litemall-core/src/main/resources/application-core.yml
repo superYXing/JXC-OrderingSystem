@@ -2,17 +2,17 @@ litemall:
   # 开发者应该设置成自己的wx相关信息
   wx:
     app-id: wxa5b486c6b918ecfb
-    app-secret: e04004829d4c383b4db7769d88dfbca1
+    app-secret: ${LITEMALL_WX_APP_SECRET:}
     mch-id: 111111
-    mch-key: xxxxxx
+    mch-key: ${LITEMALL_WX_MCH_KEY:}
     notify-url: http://www.example.com/wx/order/pay-notify
     # 商户证书文件路径
     # 请参考“商户证书”一节 https://pay.weixin.qq.com/wiki/doc/api/wxa/wxa_api.php?chapter=4_3
-    key-path: xxxxx
+    key-path: ${LITEMALL_WX_KEY_PATH:}
     # 消息推送配置token
-    token:
+    token: ${LITEMALL_WX_TOKEN:}
     # 消息推送配置AesKey
-    aes-key:
+    aes-key: ${LITEMALL_WX_AES_KEY:}
 
   #通知相关配置
   notify:
@@ -20,10 +20,10 @@ litemall:
       # 邮件通知配置,邮箱一般用于接收业务通知例如收到新的订单，sendto 定义邮件接收者，通常为商城运营人员
       enable: false
       host: smtp.exmail.qq.com
-      username: ex@ex.com.cn
-      password: XXXXXXXXXXXXX
-      sendfrom: ex@ex.com.cn
-      sendto: ex@qq.com
+      username: ${LITEMALL_NOTIFY_MAIL_USERNAME:}
+      password: ${LITEMALL_NOTIFY_MAIL_PASSWORD:}
+      sendfrom: ${LITEMALL_NOTIFY_MAIL_SENDFROM:}
+      sendto: ${LITEMALL_NOTIFY_MAIL_SENDTO:}
       port: 465
     # 短消息模版通知配置
     # 短信息用于通知客户，例如发货短信通知，注意配置格式；template-name，template-templateId 请参考 NotifyType 枚举值
@@ -44,17 +44,17 @@ litemall:
         templateId: 159447
       tencent:
         appid: 111111111
-        appkey: xxxxxxxxxxxxxx
+        appkey: ${LITEMALL_NOTIFY_SMS_TENCENT_APPKEY:}
       aliyun:
         regionId: xxx
-        accessKeyId: xxx
-        accessKeySecret: xxx
+        accessKeyId: ${LITEMALL_NOTIFY_SMS_ALIYUN_ACCESS_KEY_ID:}
+        accessKeySecret: ${LITEMALL_NOTIFY_SMS_ALIYUN_ACCESS_KEY_SECRET:}
 
   # 快鸟物流查询配置
   express:
     enable: false
     appId: "XXXXXXXXX"
-    appKey: "XXXXXXXXXXXXXXXXXXXXXXXXX"
+    appKey: ${LITEMALL_EXPRESS_APP_KEY:}
     vendors:
     - code: "ZTO"
       name: "中通快递"
@@ -95,20 +95,19 @@ litemall:
     # 阿里云对象存储配置信息
     aliyun:
       endpoint: oss-cn-shenzhen.aliyuncs.com
-      accessKeyId: 111111
-      accessKeySecret: xxxxxx
+      accessKeyId: ${LITEMALL_STORAGE_ALIYUN_ACCESS_KEY_ID:}
+      accessKeySecret: ${LITEMALL_STORAGE_ALIYUN_ACCESS_KEY_SECRET:}
       bucketName: litemall
     # 腾讯对象存储配置信息
     # 请参考 https://cloud.tencent.com/document/product/436/6249
     tencent:
-      # 凭据通过环境变量注入，不要写进仓库
-      secretId: ${JXC_COS_SECRET_ID:}
-      secretKey: ${JXC_COS_SECRET_KEY:}
+      secretId: ${LITEMALL_STORAGE_TENCENT_SECRET_ID:}
+      secretKey: ${LITEMALL_STORAGE_TENCENT_SECRET_KEY:}
       region: ap-shanghai
-      bucketName: ${JXC_COS_BUCKET:}
+      bucketName: vytech-1300096589
     # 七牛云对象存储配置信息
     qiniu:
       endpoint: http://pd5cb6ulu.bkt.clouddn.com
-      accessKey: 111111
-      secretKey: xxxxxx
+      accessKey: ${LITEMALL_STORAGE_QINIU_ACCESS_KEY:}
+      secretKey: ${LITEMALL_STORAGE_QINIU_SECRET_KEY:}
       bucketName: litemall

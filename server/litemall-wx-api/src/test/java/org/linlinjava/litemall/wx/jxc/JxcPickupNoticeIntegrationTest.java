@@ -50,6 +50,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.datasource.druid.username=litemall",
         "spring.datasource.druid.password=litemall123456",
         "jxc.pay.mock-enabled=true",
+        "jxc.refund.mock-enabled=true",
         "jxc.pay.expiry-worker=false",
         "jxc.outbox-worker=false",
         "jxc.notify.mock-enabled=true",
@@ -127,6 +128,7 @@ public class JxcPickupNoticeIntegrationTest {
             runQuietly("delete from jxc_pickup_notice where order_id in (select id from (select id from litemall_order where user_id = ?) t)", uid);
             runQuietly("delete from jxc_outbox_task where order_id in (select id from (select id from litemall_order where user_id = ?) t)", uid);
             runQuietly("delete from jxc_order_fulfillment where order_id in (select id from (select id from litemall_order where user_id = ?) t)", uid);
+            runQuietly("delete from jxc_refund_record where order_id in (select id from (select id from litemall_order where user_id = ?) t)", uid);
             runQuietly("delete from jxc_payment where order_id in (select id from (select id from litemall_order where user_id = ?) t)", uid);
             runQuietly("delete from litemall_order_goods where order_id in (select id from (select id from litemall_order where user_id = ?) t)", uid);
             runQuietly("delete from litemall_order where user_id = ?", uid);
@@ -353,8 +355,10 @@ public class JxcPickupNoticeIntegrationTest {
     public void n10_cancelledOrderNeverSends() {
         int orderId = acceptedOrderId("n10");
         ok(noticeService.subscribe(userA, orderId, "req-" + RUN_ID + "-n10s"));
-        // 未接单取消：自动全退，订单离开 201
-        ok(cancelService.customerCancel(userA, orderId, "req-" + RUN_ID + "-n10c", "用户取消"));
+        assertEquals("REVIEW_PENDING", ok(cancelService.customerCancel(userA, orderId,
+                "req-" + RUN_ID + "-n10c", "用户取消")).get("action"));
+        ok(cancelService.adminRefundReview(orderId, true, "admin:test", "req-" + RUN_ID + "-n10a"));
+        assertEquals(203, statusOf(orderId).intValue());
 
         assertEquals(0, jdbcTemplate.queryForObject(
                 "select count(*) from jxc_outbox_task where order_id = ? and task_type = 'NOTIFY:PICKUP'",

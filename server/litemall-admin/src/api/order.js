@@ -31,6 +31,10 @@ export function jxcCompletePickup(data) {
   return request({ url: '/jxc/order/completePickup', method: 'post', data })
 }
 
+export function jxcCompleteDelivery(data) {
+  return request({ url: '/jxc/order/complete-delivery', method: 'post', data })
+}
+
 export function jxcReject(data) {
   return request({ url: '/jxc/order/reject', method: 'post', data })
 }
@@ -45,4 +49,8 @@ export function jxcConvertPickup(data) {
 
 export function jxcReprint(data) {
   return request({ url: '/jxc/order/reprint', method: 'post', data })
+}
+
+export function jxcResolveUnknownPrint(data) {
+  return request({ url: '/jxc/order/resolve-unknown-print', method: 'post', data })
 }

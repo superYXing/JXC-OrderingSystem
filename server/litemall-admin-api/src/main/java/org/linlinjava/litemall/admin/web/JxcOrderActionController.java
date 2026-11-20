@@ -6,7 +6,7 @@ import org.linlinjava.litemall.core.jxc.JxcFulfillmentService;
 import org.linlinjava.litemall.core.jxc.JxcOrderCancelService;
 import org.linlinjava.litemall.core.jxc.JxcRefundService;
 import org.linlinjava.litemall.core.util.JacksonUtil;
-import org.linlinjava.litemall.db.dao.JxcDeliveryTaskMapper;
+import org.linlinjava.litemall.db.dao.JxcOrderMapper;
 import org.linlinjava.litemall.db.dao.JxcOutboxTaskMapper;
 import org.linlinjava.litemall.db.dao.JxcRefundRecordMapper;
 import org.linlinjava.litemall.db.domain.JxcOutboxTask;
@@ -15,6 +15,7 @@ import org.linlinjava.litemall.db.dao.JxcTopupRequestMapper;
 import org.linlinjava.litemall.db.domain.LitemallAdmin;
 import org.linlinjava.litemall.db.service.LitemallOrderService;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -53,7 +54,7 @@ public class JxcOrderActionController {
     @Autowired
     private JxcOutboxTaskMapper outboxTaskMapper;
     @Autowired
-    private JxcDeliveryTaskMapper deliveryTaskMapper;
+    private JxcOrderMapper orders;
     @Autowired
     private JxcRefundRecordMapper refundRecordMapper;
     @Autowired
@@ -81,22 +82,36 @@ public class JxcOrderActionController {
     }
 
     /** 补打（店员可用）：未知任务先查原单，不盲目重提；业务键含 requestId 保证可重试。 */
+    @RequiresPermissions("admin:order:read")
+    @Transactional
     @PostMapping("reprint")
     public Object reprint(@RequestBody String body) {
         Integer orderId = JacksonUtil.parseInteger(body, "orderId");
         String requestId = JacksonUtil.parseString(body, "requestId");
-        if (orderId == null || requestId == null || requestId.isBlank()) {
+        if (orderId == null || requestId == null || !requestId.matches("[A-Za-z0-9_-]{1,64}")) {
             return org.linlinjava.litemall.core.util.ResponseUtil.badArgument();
         }
-        // 未知（PROCESSING）任务先不重提：查询原单状态
-        JxcOutboxTask unknown = outboxTaskMapper.selectUnknownByOrder(orderId);
-        if (unknown != null) {
+        if (orders.lockOrder(orderId) == null) {
+            return org.linlinjava.litemall.core.util.ResponseUtil.badArgumentValue();
+        }
+        String key = "ORDER:" + orderId + ":PRINT:REPRINT:" + requestId;
+        if (outboxTaskMapper.selectByBusinessKey(key) != null) {
+            return org.linlinjava.litemall.core.util.ResponseUtil.ok(Map.of("replayed", true));
+        }
+        var order = orderService.findById(orderId);
+        if (order == null || !canReprint(order.getOrderStatus())) {
+            return org.linlinjava.litemall.core.util.ResponseUtil.badArgumentValue();
+        }
+        if (outboxTaskMapper.selectUnresolvedPrint(orderId) != null) {
             return org.linlinjava.litemall.core.util.ResponseUtil.fail(9044,
-                    "存在结果未知的打印任务，请稍后刷新查询原单");
+                    "原打印任务尚未确认，请先核对");
+        }
+        if (outboxTaskMapper.selectLatestPrint(orderId) == null) {
+            return org.linlinjava.litemall.core.util.ResponseUtil.fail(9044, "订单尚无首次打印任务");
         }
         LocalDateTime now = LocalDateTime.now();
         JxcOutboxTask task = new JxcOutboxTask();
-        task.setBusinessKey("ORDER:" + orderId + ":PRINT:REPRINT:" + requestId);
+        task.setBusinessKey(key);
         task.setTaskType("PRINT:REPRINT");
         task.setOrderId(orderId);
         task.setPayload("补打 request=" + requestId);
@@ -111,6 +126,31 @@ public class JxcOrderActionController {
         return org.linlinjava.litemall.core.util.ResponseUtil.ok(Map.of("taskId", task.getBusinessKey()));
     }
 
+    @RequiresPermissions("admin:order:read")
+    @PostMapping("resolve-unknown-print")
+    public Object resolveUnknownPrint(@RequestBody String body) {
+        Integer orderId = JacksonUtil.parseInteger(body, "orderId");
+        Integer taskId = JacksonUtil.parseInteger(body, "taskId");
+        Boolean printed = JacksonUtil.parseBoolean(body, "printed");
+        if (orderId == null || taskId == null || printed == null) {
+            return org.linlinjava.litemall.core.util.ResponseUtil.badArgument();
+        }
+        if (outboxTaskMapper.resolveUnknownPrint(orderId, taskId, printed, LocalDateTime.now()) != 1) {
+            return org.linlinjava.litemall.core.util.ResponseUtil.fail(9044, "原任务状态已变化，请刷新");
+        }
+        return org.linlinjava.litemall.core.util.ResponseUtil.ok();
+    }
+
+    private static boolean canReprint(Short status) {
+        return status != null && (status == 201 || status == 401 || status == 402);
+    }
+
+    @RequiresPermissions("admin:order:ship")
+    @PostMapping("complete-delivery")
+    public Object completeDelivery(@RequestBody String body) {
+        return fulfillmentService.completeDelivery(JacksonUtil.parseInteger(body, "orderId"), currentActor());
+    }
+
     /** 店主拒单（全退，默认不回补已制作库存）。 */
     @RequiresPermissions("admin:order:refund")
     @PostMapping("reject")
@@ -118,8 +158,7 @@ public class JxcOrderActionController {
         Integer orderId = JacksonUtil.parseInteger(body, "orderId");
         String requestId = JacksonUtil.parseString(body, "requestId");
         String reason = JacksonUtil.parseString(body, "reason");
-        Object result = cancelService.adminReject(orderId, currentActor(), requestId, reason);
-        return settleAutoRefund(orderId, requestId, result);
+        return cancelService.adminReject(orderId, currentActor(), requestId, reason);
     }
 
     /** 店主退款审核：approve 全退到账；reject 恢复已付款。 */
@@ -132,8 +171,9 @@ public class JxcOrderActionController {
         if (approve == null) {
             return org.linlinjava.litemall.core.util.ResponseUtil.badArgument();
         }
-        Object result = cancelService.adminRefundReview(orderId, approve, currentActor(), requestId);
-        return approve ? settleAutoRefund(orderId, requestId, result) : result;
+        return cancelService.adminRefund(orderId, approve, JacksonUtil.parseInteger(body, "amountFen"),
+                Boolean.TRUE.equals(JacksonUtil.parseBoolean(body, "keepFulfillment")),
+                currentActor(), requestId, JacksonUtil.parseString(body, "reason"));
     }
 
     /** 转自取（须无有效配送任务且顾客同意）：退全运费由预算服务执行。 */
@@ -146,19 +186,7 @@ public class JxcOrderActionController {
         if (consent == null || consent.isBlank()) {
             return org.linlinjava.litemall.core.util.ResponseUtil.badArgument();
         }
-        Object result = cancelService.convertPickup(orderId, currentActor(), requestId, consent);
-        // 退全运费（FREIGHT_DIFFERENCE）：订单 freight_price 快照
-        if (result instanceof Map<?, ?> outer && outer.get("data") instanceof Map<?, ?> inner
-                && "CONVERTED_PICKUP".equals(inner.get("action"))) {
-            int freightFen = ((Number) inner.get("freightRefundFen")).intValue();
-            if (freightFen > 0) {
-                Object refund = refundService.apply(orderId, freightFen,
-                        JxcRefundService.PURPOSE_FREIGHT_DIFFERENCE, requestId + ":freight", currentActor());
-                settleRefundResult(refund);
-                ((Map<String, Object>) outer.get("data")).put("freightRefund", refund);
-            }
-        }
-        return result;
+        return cancelService.convertPickup(orderId, currentActor(), requestId, consent);
     }
 
     /** 店主发起补款（差额）：独立 WAIT_PAY 请求，顾客支付后记账，不触发打印/接单。 */
@@ -222,23 +250,19 @@ public class JxcOrderActionController {
             f.put("acceptAt", fulfillment.getAcceptAt());
             data.put("fulfillment", f);
         }
-        var task = deliveryTaskMapper.selectByOrderId(orderId);
-        if (task != null) {
-            Map<String, Object> t = new LinkedHashMap<>();
-            t.put("status", task.getStatus());
-            t.put("quotedFen", task.getQuotedFen());
-            t.put("cancelFeeFen", task.getCancelFeeFen());
-            data.put("deliveryTask", t);
-        }
         List<Map<String, Object>> refunds = new ArrayList<>();
         for (var record : refundRecordMapper.selectByOrder(orderId)) {
             Map<String, Object> r = new LinkedHashMap<>();
             r.put("amountFen", record.getAmountFen());
             r.put("purpose", record.getPurpose());
             r.put("status", record.getStatus());
+            r.put("reason", record.getReason());
             refunds.add(r);
         }
         data.put("refunds", refunds);
+        data.put("refundableFen", refundService.refundableFen(orderId));
+        boolean refundReviewPending = orders.isRefundReviewPending(orderId);
+        data.put("refundReviewPending", refundReviewPending);
 
         // actions[] 服务端白名单：店主入口与店员入口由前端按角色渲染，服务端 Shiro 兜底
         List<String> actions = new ArrayList<>();
@@ -246,19 +270,36 @@ public class JxcOrderActionController {
         if (status == 101) {
             actions.add("CANCEL_UNPAID");
         } else if (status == 201) {
-            actions.add("REJECT");
-            actions.add("CONVERT_PICKUP");
+            if (refundService.refundableFen(orderId) > 0) actions.add("MERCHANT_REFUND");
+            if (refundReviewPending) actions.add("REFUND_REVIEW");
+            if (fulfillment != null && "DELIVERY".equals(fulfillment.getMode())) actions.add("CONVERT_PICKUP");
             if (fulfillment == null) {
                 actions.add("ACCEPT");
             } else if ("ACCEPTED".equals(fulfillment.getState())) {
                 actions.add("READY");
             } else if ("READY".equals(fulfillment.getState())) {
-                actions.add("COMPLETE_PICKUP");
+                actions.add("DELIVERY".equals(fulfillment.getMode()) ? "COMPLETE_DELIVERY" : "COMPLETE_PICKUP");
             }
         } else if (status == 202) {
-            actions.add("REFUND_REVIEW");
+            if (refundService.refundableFen(orderId) > 0 && refundService.canRestartCancelledRefund(orderId)) {
+                actions.add("MERCHANT_REFUND");
+            }
+            if (!refundService.hasCancelRefund(orderId)) actions.add("REFUND_REVIEW");
         }
-        if (status >= 201 && status <= 402) {
+        JxcOutboxTask unresolvedPrint = outboxTaskMapper.selectUnresolvedPrint(orderId);
+        JxcOutboxTask print = unresolvedPrint == null ? outboxTaskMapper.selectLatestPrint(orderId) : unresolvedPrint;
+        if (print != null) {
+            Map<String, Object> printView = new LinkedHashMap<>();
+            printView.put("id", print.getId());
+            printView.put("status", print.getStatus());
+            printView.put("providerOrderId", print.getProviderOrderId());
+            printView.put("note", print.getResultNote());
+            data.put("print", printView);
+            if ("UNKNOWN".equals(print.getStatus()) && print.getProviderOrderId() == null) {
+                actions.add("RESOLVE_UNKNOWN_PRINT");
+            }
+        }
+        if (canReprint(status) && print != null && unresolvedPrint == null) {
             actions.add("REPRINT");
         }
         data.put("actions", actions);
@@ -266,39 +307,6 @@ public class JxcOrderActionController {
     }
 
     // ------------------------------------------------------------------ 内部
-
-    /** 拒单/审核通过后的自动退款结算（事务外 Mock 网关回执）。 */
-    @SuppressWarnings("unchecked")
-    private Object settleAutoRefund(Integer orderId, String requestId, Object result) {
-        if (result instanceof Map<?, ?> outer && outer.get("data") instanceof Map<?, ?> inner
-                && "REFUNDED_FULL".equals(inner.get("action"))) {
-            int amountFen = ((Number) inner.get("amountFen")).intValue();
-            Object refund = refundService.apply(orderId, amountFen,
-                    JxcRefundService.PURPOSE_CANCEL, requestId + ":refund", currentActor());
-            settleRefundResult(refund);
-            if (refund instanceof Map<?, ?> rOuter && rOuter.get("data") instanceof Map<?, ?> rInner) {
-                ((Map<String, Object>) outer.get("data")).put("refund", rInner);
-            }
-        }
-        return result;
-    }
-
-    private void settleRefundResult(Object refund) {
-        if (refund instanceof Map<?, ?> rOuter && rOuter.get("data") instanceof Map<?, ?> rdata
-                && rdata.get("refundId") != null) {
-            var record = refundRecordMapper.findById((String) rdata.get("refundId"));
-            if (record != null) {
-                String behavior = refundService.behavior();
-                if ("unknown".equals(behavior)) {
-                    refundService.handleReceipt(record.getOutRefundNo(), "UNKNOWN");
-                } else if ("failed".equals(behavior)) {
-                    refundService.handleReceipt(record.getOutRefundNo(), "FAILED");
-                } else {
-                    refundService.handleReceipt(record.getOutRefundNo(), "SUCCESS");
-                }
-            }
-        }
-    }
 
     private String currentActor() {
         Object principal = SecurityUtils.getSubject().getPrincipal();

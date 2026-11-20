@@ -1,5 +1,7 @@
 package org.linlinjava.litemall.core.jxc;
 
+import com.github.binarywang.wxpay.exception.WxPayException;
+import org.linlinjava.litemall.core.jxc.pay.WxPayGateway;
 import org.linlinjava.litemall.core.util.ResponseUtil;
 import org.linlinjava.litemall.db.dao.JxcOrderMapper;
 import org.linlinjava.litemall.db.dao.JxcPaymentMapper;
@@ -10,10 +12,12 @@ import org.linlinjava.litemall.db.domain.LitemallOrderGoods;
 import org.linlinjava.litemall.db.service.LitemallGoodsProductService;
 import org.linlinjava.litemall.db.service.LitemallOrderGoodsService;
 import org.linlinjava.litemall.db.service.LitemallOrderService;
+import org.linlinjava.litemall.db.service.LitemallUserService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -26,6 +30,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 import java.util.concurrent.ThreadLocalRandom;
 
 /**
@@ -67,11 +73,19 @@ public class JxcPayService {
     private org.linlinjava.litemall.db.dao.JxcOutboxTaskMapper outboxTaskMapper;
     @Autowired
     private JxcPrintPolicy printPolicy;
+    @Autowired
+    private JxcShopPolicy shopPolicy;
+    @Autowired
+    private LitemallUserService userService;
+    @Autowired
+    private ObjectProvider<WxPayGateway> wechat;
+    @Autowired
+    private JxcRefundService refundService;
 
     @Value("${jxc.pay.mock-enabled:false}")
     private boolean mockEnabled;
 
-    private Clock clock = Clock.systemDefaultZone();
+    private Clock clock = Clock.system(ZoneId.of("Asia/Shanghai"));
 
     /** 测试注入固定时钟，避免用例依赖真实时间。 */
     public void setClock(Clock clock) {
@@ -90,6 +104,17 @@ public class JxcPayService {
         }
         if (orderId == null) {
             return ResponseUtil.badArgument();
+        }
+        WxPayGateway gateway = wechat.getIfAvailable();
+        if (gateway != null) {
+            try {
+                return transactionTemplate.execute(tx -> createWechatIntent(userId, orderId));
+            } catch (JxcSubmitException e) {
+                return ResponseUtil.fail(e.getErrno(), e.getMessage());
+            }
+        }
+        if (!mockEnabled) {
+            return JxcOrderCode.mockPayDisabled();
         }
         LitemallOrder order = orderService.findById(orderId);
         if (order == null) {
@@ -128,6 +153,129 @@ public class JxcPayService {
             paymentMapper.insert(payment);
         }
         return ResponseUtil.ok(intentData(payment, deadline));
+    }
+
+    private Object createWechatIntent(Integer userId, Integer orderId) {
+        if (orderMapper.lockOrder(orderId) == null) {
+            return ResponseUtil.badArgumentValue();
+        }
+        LitemallOrder order = orderService.findById(orderId);
+        if (order == null || !Objects.equals(order.getUserId(), userId)) {
+            return ResponseUtil.fail(JxcOrderCode.ORDER_NOT_OWNER, "不是当前用户的订单");
+        }
+        LocalDateTime now = LocalDateTime.now(clock);
+        LocalDateTime deadline = orderMapper.selectPayDeadline(orderId);
+        if (!Short.valueOf((short) 101).equals(order.getOrderStatus()) || deadline == null
+                || !now.isBefore(deadline)) {
+            return JxcOrderCode.stateNotAllowed("订单当前状态不可付款");
+        }
+        var user = userService.findById(userId);
+        String openId = user == null ? null : user.getWeixinOpenid();
+        if (openId == null || openId.isBlank() || openId.startsWith("local_")) {
+            return JxcOrderCode.stateNotAllowed("请使用微信重新登录后付款");
+        }
+        JxcPayment payment = paymentMapper.selectWechatByOrder(orderId);
+        if (payment == null) {
+            payment = new JxcPayment();
+            payment.setPaySn("W" + UUID.randomUUID().toString().replace("-", "").substring(0, 31));
+            payment.setOrderId(orderId);
+            payment.setUserId(userId);
+            payment.setAmountFen(toFen(order.getActualPrice()));
+            payment.setStatus("WAIT_PAY");
+            payment.setProvider("WECHAT");
+            payment.setPayerOpenId(openId);
+            payment.setCreatedAt(now);
+            payment.setUpdatedAt(now);
+            paymentMapper.insert(payment);
+        }
+        if (!"WAIT_PAY".equals(payment.getStatus()) || !openId.equals(payment.getPayerOpenId())) {
+            return JxcOrderCode.stateNotAllowed("支付状态已变化，请刷新订单");
+        }
+        try {
+            Map<String, Object> data = intentData(payment, deadline);
+            data.put("wechatPayment", wechat.getObject().prepay(payment.getPaySn(), openId,
+                    payment.getAmountFen(), toOffsetText(deadline)));
+            return ResponseUtil.ok(data);
+        } catch (WxPayException e) {
+            // 保留支付单号。预下单结果未知时，继续付款和关单均引用原单。
+            return JxcOrderCode.stateNotAllowed("微信暂未返回支付参数，请刷新订单后重试");
+        }
+    }
+
+    public Object queryWechat(Integer userId, String paySn) {
+        if (userId == null) {
+            return ResponseUtil.unlogin();
+        }
+        JxcPayment payment = paySn == null ? null : paymentMapper.selectByPaySn(paySn);
+        if (payment == null || !Objects.equals(payment.getUserId(), userId)) {
+            return ResponseUtil.badArgumentValue();
+        }
+        WxPayGateway gateway = wechat.getIfAvailable();
+        if (gateway == null || !"WECHAT".equals(payment.getProvider())) {
+            return JxcOrderCode.stateNotAllowed("微信支付未配置");
+        }
+        if (!"SUCCESS".equals(payment.getStatus())) {
+            try {
+                WxPayGateway.Payment result = gateway.queryPayment(paySn);
+                if ("SUCCESS".equals(result.status())) {
+                    acceptWechatReceipt(result);
+                    payment = paymentMapper.selectByPaySn(paySn);
+                }
+            } catch (WxPayException | IllegalArgumentException e) {
+                return JxcOrderCode.stateNotAllowed("支付结果待确认，请刷新订单");
+            }
+        }
+        LitemallOrder order = orderService.findById(payment.getOrderId());
+        String status = "SUCCESS".equals(payment.getStatus()) && order != null
+                && (order.getOrderStatus() == 102 || order.getOrderStatus() == 103)
+                ? "REFUND_PENDING" : payment.getStatus();
+        return ResponseUtil.ok(Map.of("status", status, "orderId", payment.getOrderId()));
+    }
+
+    public void acceptWechatReceipt(WxPayGateway.Payment receipt) {
+        if (receipt == null || !wechat.getObject().owns(receipt) || !"SUCCESS".equals(receipt.status())
+                || !"JSAPI".equals(receipt.tradeType()) || !"CNY".equals(receipt.currency())
+                || receipt.transactionId() == null || receipt.transactionId().isBlank()) {
+            throw new IllegalArgumentException("微信支付结果校验失败");
+        }
+        JxcPayment match = paymentMapper.selectByPaySn(receipt.tradeNo());
+        if (match == null || !"WECHAT".equals(match.getProvider())
+                || !Objects.equals(match.getPayerOpenId(), receipt.openId())
+                || !Objects.equals(match.getAmountFen(), receipt.orderAmount())) {
+            throw new IllegalArgumentException("微信支付流水不匹配");
+        }
+        LocalDateTime paidAt = OffsetDateTime.parse(receipt.successTime())
+                .atZoneSameInstant(ZoneId.of("Asia/Shanghai")).toLocalDateTime();
+        transactionTemplate.executeWithoutResult(tx -> {
+            if (orderMapper.lockOrder(match.getOrderId()) == null) {
+                throw new IllegalArgumentException("微信支付订单不存在");
+            }
+            JxcPayment payment = paymentMapper.selectByIdForUpdate(match.getId());
+            if ("SUCCESS".equals(payment.getStatus())) {
+                if (!Objects.equals(payment.getTransactionId(), receipt.transactionId())) {
+                    throw new IllegalArgumentException("微信交易号与已确认交易不一致");
+                }
+                return;
+            }
+            paymentMapper.markWechatSuccess(payment.getId(), receipt.transactionId(), paidAt);
+            if ("WAIT_PAY".equals(payment.getStatus()) && orderMapper.markPaid(payment.getOrderId(), paidAt, paidAt) == 1) {
+                saveRefundWindow(payment.getOrderId(), paidAt);
+                schedulePayPrint(payment.getOrderId(), paidAt);
+            } else {
+                closeOne(payment.getOrderId(), LocalDateTime.now(clock));
+                refundService.reserveLatePayment(payment.getOrderId(), payment.getAmountFen(), payment.getPaySn());
+            }
+        });
+    }
+
+    private void saveRefundWindow(Integer orderId, LocalDateTime paidAt) {
+        var windows = shopPolicy.refundWindows();
+        String mode = orderMapper.selectSubmittedMode(orderId);
+        int minutes = "PICKUP".equalsIgnoreCase(mode) ? windows.pickupMinutes() : windows.deliveryMinutes();
+        if (mode == null) {
+            minutes = windows.pickupMinutes();
+        }
+        orderMapper.saveAutoRefundUntil(orderId, paidAt.plusMinutes(minutes));
     }
 
     // ------------------------------------------------------------------ O4 补款意图
@@ -191,7 +339,7 @@ public class JxcPayService {
         if (payment == null) {
             return ResponseUtil.badArgumentValue();
         }
-        if (!payment.getUserId().equals(userId)) {
+        if (!payment.getUserId().equals(userId) || "WECHAT".equals(payment.getProvider())) {
             return ResponseUtil.fail(JxcOrderCode.ORDER_NOT_OWNER, "不是当前用户的支付");
         }
         LocalDateTime now = LocalDateTime.now(clock);
@@ -238,12 +386,19 @@ public class JxcPayService {
         payment.setStatus("SUCCESS");
         payment.setPaidFen(payment.getAmountFen());
         payment.setConfirmedAt(now);
+        saveRefundWindow(payment.getOrderId(), now);
+        schedulePayPrint(payment.getOrderId(), now);
+        logger.info("模拟支付确认成功 orderId=" + payment.getOrderId());
+        return ResponseUtil.ok(paidData(payment));
+    }
+
+    private void schedulePayPrint(Integer orderId, LocalDateTime now) {
         // O5 打印策略=PAY：付款成功即登记初始打印任务（业务键唯一，幂等）
         if (printPolicy.isTriggerPay()) {
             JxcOutboxTask task = new JxcOutboxTask();
-            task.setBusinessKey("ORDER:" + payment.getOrderId() + ":PRINT:INITIAL");
+            task.setBusinessKey("ORDER:" + orderId + ":PRINT:INITIAL");
             task.setTaskType("PRINT:INITIAL");
-            task.setOrderId(payment.getOrderId());
+            task.setOrderId(orderId);
             task.setPayload("小票摘要 orderSn（付款后打印策略）");
             task.setStatus("PENDING");
             task.setCreatedAt(now);
@@ -254,9 +409,6 @@ public class JxcPayService {
                 // 接单路径已建过任务
             }
         }
-        logger.info("模拟支付确认成功 orderId=" + payment.getOrderId() + " paySn=" + payment.getPaySn()
-                + " amountFen=" + payment.getAmountFen());
-        return ResponseUtil.ok(paidData(payment));
     }
 
     // ------------------------------------------------------------------ 超时关单
@@ -272,18 +424,71 @@ public class JxcPayService {
     /** 指定时钟的关单（worker 用服务时钟；并发测试用独立时钟构造真实竞争）。 */
     public int closeExpiredOrders(Clock closeClock) {
         LocalDateTime now = LocalDateTime.now(closeClock);
-        List<Integer> ids = orderMapper.selectExpiredOrderIds(now, 100);
         int closed = 0;
-        for (Integer orderId : ids) {
-            Integer result = transactionTemplate.execute(tx -> closeOne(orderId, now));
-            if (result != null && result == 1) {
-                closed++;
+        int lastId = 0;
+        int batchSize = 100;
+        List<Integer> ids;
+        do {
+            ids = orderMapper.selectExpiredOrderIds(now, lastId, batchSize);
+            for (Integer orderId : ids) {
+                lastId = orderId;
+                try {
+                    Integer result = transactionTemplate.execute(tx -> {
+                        if (orderMapper.lockExpiredOrder(orderId, now) == null || !closeWechatPending(orderId)) {
+                            return 0;
+                        }
+                        return closeOne(orderId, now);
+                    });
+                    if (result != null && result == 1) {
+                        closed++;
+                    }
+                } catch (RuntimeException e) {
+                    logger.error("超时关单失败，下一轮将重试，orderId=" + orderId, e);
+                }
             }
-        }
+        } while (ids.size() == batchSize);
         if (closed > 0) {
             logger.info("超时关单完成 count=" + closed);
         }
         return closed;
+    }
+
+    /** 调用方须持有订单行锁。微信结果仍不明时不得结束订单或释放库存。 */
+    public boolean closeWechatPending(Integer orderId) {
+        JxcPayment pending = paymentMapper.selectWechatByOrder(orderId);
+        if (pending == null) {
+            return true;
+        }
+        if ("CLOSED".equals(pending.getStatus())) {
+            return true;
+        }
+        WxPayGateway gateway = wechat.getIfAvailable();
+        if (gateway == null || !"WAIT_PAY".equals(pending.getStatus())) {
+            return false;
+        }
+        try {
+            WxPayGateway.Payment result = gateway.queryPayment(pending.getPaySn());
+            if (!gateway.owns(result) || !pending.getPaySn().equals(result.tradeNo())) {
+                return false;
+            }
+            if ("SUCCESS".equals(result.status())) {
+                acceptWechatReceipt(result);
+                return false;
+            }
+            if ("NOTPAY".equals(result.status())) {
+                gateway.closePayment(pending.getPaySn());
+            } else if (!"CLOSED".equals(result.status())) {
+                return false;
+            }
+        } catch (WxPayException e) {
+            if (!"ORDER_NOT_EXIST".equals(e.getErrCode()) && !"ORDERNOTEXIST".equals(e.getErrCode())) {
+                return false;
+            }
+        } catch (IllegalArgumentException e) {
+            return false;
+        }
+        paymentMapper.markClosed(pending.getId(), LocalDateTime.now(clock));
+        return true;
     }
 
     /** 关单事务体：CAS 成功才释放库存并作废未确认支付意图。 */
@@ -295,7 +500,10 @@ public class JxcPayService {
         }
         List<LitemallOrderGoods> lines = orderGoodsService.queryByOid(orderId);
         for (LitemallOrderGoods line : lines) {
-            productService.addStock(line.getProductId(), line.getNumber());
+            if (productService.addStock(line.getProductId(), line.getNumber()) != 1) {
+                throw new IllegalStateException("超时关单回库失败，orderId=" + orderId
+                        + ", productId=" + line.getProductId());
+            }
         }
         JxcPayment pending = paymentMapper.selectWaitPayByOrder(orderId);
         if (pending != null) {

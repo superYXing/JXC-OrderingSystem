@@ -15,6 +15,9 @@
         <result column="refund_reserved_fen" property="refundReservedFen"/>
         <result column="refunded_fen" property="refundedFen"/>
         <result column="version" property="version"/>
+        <result column="provider" property="provider"/>
+        <result column="transaction_id" property="transactionId"/>
+        <result column="payer_open_id" property="payerOpenId"/>
         <result column="created_at" property="createdAt"/>
         <result column="confirmed_at" property="confirmedAt"/>
         <result column="updated_at" property="updatedAt"/>
@@ -22,25 +25,44 @@
 
     <insert id="insert" parameterType="org.linlinjava.litemall.db.domain.JxcPayment"
             useGeneratedKeys="true" keyProperty="id">
-        insert into jxc_payment (pay_sn, order_id, user_id, amount_fen, status, request_id, purpose, created_at, confirmed_at, updated_at)
+        insert into jxc_payment (pay_sn, order_id, user_id, amount_fen, status, request_id, purpose,
+                                 provider, payer_open_id, created_at, confirmed_at, updated_at)
         values (#{paySn}, #{orderId}, #{userId}, #{amountFen}, #{status}, #{requestId},
                 <choose><when test="purpose != null">#{purpose}</when><otherwise>'ORDER'</otherwise></choose>,
+                coalesce(#{provider}, 'MOCK'), #{payerOpenId},
                 #{createdAt}, #{confirmedAt}, #{updatedAt})
     </insert>
 
     <select id="selectByPaySn" resultMap="PaymentMap">
-        select id, pay_sn, order_id, user_id, amount_fen, status, request_id, created_at, confirmed_at, updated_at
+        select *
         from jxc_payment
         where pay_sn = #{paySn}
     </select>
 
     <select id="selectWaitPayByOrder" resultMap="PaymentMap">
-        select id, pay_sn, order_id, user_id, amount_fen, status, request_id, created_at, confirmed_at, updated_at
+        select *
         from jxc_payment
         where order_id = #{orderId} and status = 'WAIT_PAY'
         order by id desc
         limit 1
     </select>
+
+    <select id="selectWechatByOrder" resultMap="PaymentMap">
+        select * from jxc_payment
+        where order_id = #{orderId} and provider = 'WECHAT' and purpose = 'ORDER'
+        order by id desc limit 1
+    </select>
+
+    <select id="selectByOrderAndId" resultMap="PaymentMap">
+        select * from jxc_payment where id = #{id} and order_id = #{orderId}
+    </select>
+
+    <update id="markWechatSuccess">
+        update jxc_payment
+        set status = 'SUCCESS', transaction_id = #{transactionId}, paid_fen = amount_fen,
+            confirmed_at = #{confirmedAt}, updated_at = current_timestamp
+        where id = #{id} and provider = 'WECHAT' and status in ('WAIT_PAY', 'CLOSED')
+    </update>
 
     <!-- 仅在仍为 WAIT_PAY 时确认，天然幂等：重复调用影响 0 行；确认时固化实收 paid_fen -->
     <update id="markSuccess">
@@ -70,16 +92,14 @@
 
     <!-- O4：当前读锁单笔支付行（预算记账前调用，锁定顺序：order → fulfillment → payment.id 升序） -->
     <select id="selectByIdForUpdate" resultMap="PaymentMap">
-        select id, pay_sn, order_id, user_id, amount_fen, status, request_id, purpose,
-               paid_fen, refund_reserved_fen, refunded_fen, version, created_at, confirmed_at, updated_at
+        select *
         from jxc_payment
         where id = #{id}
         for update
     </select>
 
     <select id="selectSuccessByOrder" resultMap="PaymentMap">
-        select id, pay_sn, order_id, user_id, amount_fen, status, request_id, purpose,
-               paid_fen, refund_reserved_fen, refunded_fen, version, created_at, confirmed_at, updated_at
+        select *
         from jxc_payment
         where order_id = #{orderId} and status = 'SUCCESS'
         order by id

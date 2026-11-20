@@ -88,7 +88,7 @@ public class AdminOrderController {
     @RequiresPermissionsDesc(menu = {"商场管理", "订单管理"}, button = "订单退款")
     @PostMapping("/refund")
     public Object refund(@RequestBody String body) {
-        return adminOrderService.refund(body);
+        return org.linlinjava.litemall.core.jxc.JxcOrderCode.stateNotAllowed("请在订单详情使用微信原路退款");
     }
 
     /**
@@ -101,14 +101,14 @@ public class AdminOrderController {
     @RequiresPermissionsDesc(menu = {"商场管理", "订单管理"}, button = "订单发货")
     @PostMapping("/ship")
     public Object ship(@RequestBody String body) {
-        return adminOrderService.ship(body);
+        return org.linlinjava.litemall.core.jxc.JxcOrderCode.stateNotAllowed("外送由店员线下安排，请在订单详情标记完成");
     }
 
     @RequiresPermissions("admin:order:pay")
     @RequiresPermissionsDesc(menu = {"商场管理", "订单管理"}, button = "订单收款")
     @PostMapping("/pay")
     public Object pay(@RequestBody String body) {
-        return adminOrderService.pay(body);
+        return org.linlinjava.litemall.core.jxc.JxcOrderCode.stateNotAllowed("收款由小程序订单的微信支付确认");
     }
 
     /**

@@ -35,7 +35,7 @@ Page({
   retryLoad() { this.load(true) },
 
   onShow() {
-    this.load(true)
+    wx.nextTick(() => this.load(true))
   },
 
   onPullDownRefresh() {
@@ -80,6 +80,12 @@ Page({
             canCancel: !!o.canCancel,
             cancelMode: o.cancelMode || '',
             refundState: o.refundState || '',
+            refunds: (o.refunds || []).filter((r) => r.status !== 'FAILED').map((r) => ({
+              id: r.id,
+              amount: money(r.amountFen / 100),
+              reason: r.reason || '',
+              label: r.status === 'SUCCESS' ? '已退款' : (r.status === 'ABNORMAL' ? '退款异常' : '退款处理中')
+            })),
             canPay: !!option.pay,
             // 取餐提醒入口：只在"已接单未备好且没有退款/取消流程"时出现。
             // 已接单取消后订单状态为 202，履约记录仍是 ACCEPTED，服务端会拒绝登记（9022），
@@ -131,18 +137,32 @@ Page({
       const index = this.data.orders.findIndex((item) => item.id === order.id)
       if (index >= 0) this.setData({ ['orders[' + index + '].paying']: paying })
     }
-    // O2 本地模拟支付：intent 取服务端快照金额 → confirm 确认回执；
-    // 同一订单重复发起复用同一 paySn 与同一 requestId，服务端幂等重放。
     setPaying(true)
     api.post('/wx/order/pay/intent', { orderId: order.id })
       .then((intent) => {
         if (intent.errno !== 0) {
           wx.showToast({ title: intent.errmsg || '发起支付失败', icon: 'none' })
           setPaying(false)
+          this.load(true)
           return
         }
+        const { paySn, wechatPayment } = intent.data
+        if (wechatPayment) {
+          return new Promise((resolve) => {
+            wx.requestPayment({
+              ...wechatPayment,
+              complete: resolve
+            })
+          }).then(() => api.post('/wx/order/pay/status', { paySn }))
+            .then((result) => {
+              setPaying(false)
+              const success = result.errno === 0 && result.data.status === 'SUCCESS'
+              wx.showToast({ title: success ? '付款已确认' : '请查看订单付款状态', icon: 'none' })
+              this.load(true)
+            })
+        }
         return api.post('/wx/order/pay/confirm', {
-          paySn: intent.data.paySn,
+          paySn,
           requestId: 'mp-pay-' + order.id
         }).then((paid) => {
           setPaying(false)
@@ -174,8 +194,8 @@ Page({
     // 文案按服务端给出的取消路径区分，不再用取餐码猜接单状态
     const copy = {
       UNPAID_CLOSE: '取消后该订单关闭，已占用的库存由服务端释放。',
-      AUTO_REFUND_FULL: '商家尚未接单，取消后将自动全额退款，到账前订单显示退款处理中。',
-      REVIEW: '商家已接单，取消申请将提交商家审核；被驳回后可以重新申请或联系商家。'
+      AUTO_REFUND_FULL: '当前符合自动退款条件，退款将原路退回。提交时以最新订单状态为准。',
+      REVIEW: '申请将提交商家审核，审核结果可在订单内查看。'
     }
     wx.showModal({
       title: '取消订单',
@@ -212,7 +232,8 @@ Page({
             CANCELLED_UNPAID: '订单已取消',
             AUTO_REFUND_FULL: '取消成功，退款处理中，金额将原路退回',
             REVIEW_PENDING: '已提交退款申请，等待商家审核',
-            ALREADY_REVIEWING: '退款申请已在处理中'
+            ALREADY_REVIEWING: '退款申请已在处理中',
+            PAYMENT_PENDING: '付款状态待确认，请刷新订单'
           }
           const action = r.data && r.data.action
           wx.showToast({ title: tips[action] || '已提交', icon: 'none' })

@@ -1,32 +1,16 @@
-const WXAPI = require('apifm-wxapi')
 const CONFIG = require('config.js')
-const AUTH = require('utils/auth')
 const i18n = require("i18n/index")
-// 本地未配置模式：subDomain 为空时不发起任何第三方请求（诊断页预览用）
+// 津乡厨不配置上游 API 工厂。仅旧版页面依赖该服务。
 const LOCAL_ONLY = !CONFIG.subDomain
+const WXAPI = LOCAL_ONLY ? null : require('apifm-wxapi')
+const AUTH = LOCAL_ONLY ? null : require('utils/auth')
 App({
   onLaunch: function() {
-    i18n.getLanguage()
-    // 云托管内部链路：必须在任何请求前初始化，否则 callContainer 不可用。
-    // 与 LOCAL_ONLY 无关，所以放在提前 return 之前。
-    if (CONFIG.cloud && CONFIG.cloud.enabled) {
-      if (!wx.cloud) {
-        console.error('[app] 当前基础库不支持 wx.cloud，无法使用云托管内部链路（需 2.23.0+）')
-      } else {
-        try {
-          wx.cloud.init({ env: CONFIG.cloud.env, traceUser: false })
-          console.log('[app] 云托管链路已初始化：', CONFIG.cloud.env)
-        } catch (e) {
-          // 初始化失败不阻断启动：请求层会自动回落到 HTTPS 域名
-          console.error('[app] wx.cloud.init 失败：', e)
-        }
-      }
-    }
     if (LOCAL_ONLY) {
-      console.log('[app] 本地未配置模式：跳过第三方初始化与配置拉取')
       this.globalData.localOnly = true
       return
     }
+    i18n.getLanguage()
     this.setTabBarLanguage()
     const $t = i18n.$t()
     WXAPI.init(CONFIG.subDomain)

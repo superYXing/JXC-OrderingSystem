@@ -16,13 +16,11 @@ import com.github.binarywang.wxpay.service.WxPayService;
 import org.apache.commons.io.IOUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
-import org.linlinjava.litemall.core.express.ExpressService;
 import org.linlinjava.litemall.core.express.dao.ExpressInfo;
 import org.linlinjava.litemall.core.notify.NotifyService;
 import org.linlinjava.litemall.core.notify.NotifyType;
 import org.linlinjava.litemall.core.qcode.QCodeService;
 import org.linlinjava.litemall.core.system.SystemConfig;
-import org.linlinjava.litemall.core.task.TaskService;
 import org.linlinjava.litemall.core.util.DateTimeUtil;
 import org.linlinjava.litemall.core.util.JacksonUtil;
 import org.linlinjava.litemall.core.util.ResponseUtil;
@@ -34,7 +32,6 @@ import org.linlinjava.litemall.db.util.OrderHandleOption;
 import org.linlinjava.litemall.db.util.OrderUtil;
 import org.linlinjava.litemall.core.util.IpUtil;
 import org.linlinjava.litemall.db.dao.JxcOrderMapper;
-import org.linlinjava.litemall.wx.task.OrderUnpaidTask;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -101,8 +98,6 @@ public class WxOrderService {
     @Autowired
     private QCodeService qCodeService;
     @Autowired
-    private ExpressService expressService;
-    @Autowired
     private LitemallCommentService commentService;
     @Autowired
     private LitemallCouponService couponService;
@@ -110,8 +105,6 @@ public class WxOrderService {
     private LitemallCouponUserService couponUserService;
     @Autowired
     private CouponVerifyService couponVerifyService;
-    @Autowired
-    private TaskService taskService;
     @Autowired
     private LitemallAftersaleService aftersaleService;
     @Autowired
@@ -189,7 +182,7 @@ public class WxOrderService {
             orderVo.put("payDeadline", deadlineMap.get(o.getId()));
             // O3：取货码（接单后顾客可见，随列表返回便于展示）
             Map<String, Object> fulfillment = fulfillmentMap.get(o.getId());
-            if (fulfillment != null) {
+            if (fulfillment != null && "PICKUP".equals(fulfillment.get("mode"))) {
                 orderVo.put("pickupState", fulfillment.get("state"));
                 orderVo.put("pickupCode", fulfillment.get("pickupCode"));
             }
@@ -223,35 +216,41 @@ public class WxOrderService {
         return ResponseUtil.okList(orderVoList, orderList);
     }
 
-    /**
-     * O4：把「能否取消 / 取消路径 / 退款进度」算好给客户端。
-     * 接单事实以履约记录存在为准（已接单的配送单没有取餐码，不能用取餐码猜）。
-     *
-     * cancelMode：UNPAID_CLOSE 未付款关单；AUTO_REFUND_FULL 已付款未接单自动全退；
-     * REVIEW 已接单提交商家审核。refundState：REVIEW_PENDING / REFUNDING / REFUNDED。
-     */
+    /** 按本系统履约和资金记录展示取消操作及退款进度。 */
     private void putCancelAndView(Map<String, Object> orderVo, LitemallOrder order,
                                   Object fulfillmentRow,
                                   List<org.linlinjava.litemall.db.domain.JxcRefundRecord> refunds) {
         short status = order.getOrderStatus() == null ? 0 : order.getOrderStatus();
+        boolean reviewPending = status == 201 && jxcOrderMapper.isRefundReviewPending(order.getId());
         String cancelMode = null;
         if (status == 101) {
             cancelMode = "UNPAID_CLOSE";
-        } else if (status == 201) {
-            cancelMode = fulfillmentRow == null ? "AUTO_REFUND_FULL" : "REVIEW";
+        } else if (status == 201 && !reviewPending) {
+            java.time.LocalDateTime until = jxcOrderMapper.selectAutoRefundUntil(order.getId());
+            cancelMode = fulfillmentRow == null && until != null
+                    && java.time.LocalDateTime.now(java.time.ZoneId.of("Asia/Shanghai")).isBefore(until)
+                    ? "AUTO_REFUND_FULL" : "REVIEW";
         }
         orderVo.put("canCancel", cancelMode != null);
         orderVo.put("cancelMode", cancelMode);
-        if (status == 203) {
-            orderVo.put("refundState", "REFUNDED");
-        } else if (status == 202) {
-            boolean settled = refunds != null && refunds.stream().anyMatch(record ->
-                    "SUCCESS".equals(record.getStatus()) || "FAILED".equals(record.getStatus()));
-            boolean anyRecord = refunds != null && !refunds.isEmpty();
-            orderVo.put("refundState", settled ? "REFUNDED" : (anyRecord ? "REFUNDING" : "REVIEW_PENDING"));
-        } else {
-            orderVo.put("refundState", null);
+        if (refunds == null) {
+            refunds = List.of();
         }
+        orderVo.put("refunds", refunds.stream().map(record -> Map.of(
+                "id", record.getId(), "amountFen", record.getAmountFen(), "status", record.getStatus(),
+                "reason", record.getReason() == null ? "" : record.getReason())).toList());
+        String refundState = null;
+        if (reviewPending || status == 202 && refunds.isEmpty()) {
+            refundState = "REVIEW_PENDING";
+        } else if (refunds.stream().anyMatch(r -> List.of("PENDING", "PROCESSING", "UNKNOWN").contains(r.getStatus()))) {
+            refundState = "REFUNDING";
+        } else if (status == 203 || refunds.stream().anyMatch(r -> "SUCCESS".equals(r.getStatus()))
+                && status != 202) {
+            refundState = "REFUNDED";
+        } else if (refunds.stream().anyMatch(r -> "ABNORMAL".equals(r.getStatus()) || "FAILED".equals(r.getStatus()))) {
+            refundState = "REFUND_ERROR";
+        }
+        orderVo.put("refundState", refundState);
     }
 
     /**
@@ -289,15 +288,12 @@ public class WxOrderService {
         orderVo.put("orderStatusText", OrderUtil.orderStatusText(order));
         orderVo.put("handleOption", OrderUtil.build(order));
         orderVo.put("aftersaleStatus", order.getAftersaleStatus());
-        orderVo.put("expCode", order.getShipChannel());
-        orderVo.put("expName", expressService.getVendorName(order.getShipChannel()));
-        orderVo.put("expNo", order.getShipSn());
         // O2：付款截止时间（订单行固化的值，与列表/重试一致）
         java.time.LocalDateTime payDeadline = jxcOrderMapper.selectPayDeadline(order.getId());
         orderVo.put("payDeadline", payDeadline == null ? null : deadlineText(payDeadline));
         // O3：自取履约状态与取货码（接单后可见）
         org.linlinjava.litemall.db.domain.JxcOrderFulfillment fulfillment = fulfillmentService.findByOrderId(order.getId());
-        if (fulfillment != null) {
+        if (fulfillment != null && "PICKUP".equals(fulfillment.getMode())) {
             orderVo.put("pickupState", fulfillment.getState());
             orderVo.put("pickupCode", fulfillment.getPickupCode());
         }
@@ -310,20 +306,7 @@ public class WxOrderService {
         result.put("orderInfo", orderVo);
         result.put("orderGoods", orderGoodsList);
 
-        // 订单状态为已发货且物流信息不为空
-        //"YTO", "800669400640887922"
-        if (order.getOrderStatus().equals(OrderUtil.STATUS_SHIP)) {
-            ExpressInfo ei = expressService.getExpressInfo(order.getShipChannel(), order.getShipSn());
-            if(ei == null){
-                result.put("expressInfo", new ArrayList<>());
-            }
-            else {
-                result.put("expressInfo", ei);
-            }
-        }
-        else{
-            result.put("expressInfo", new ArrayList<>());
-        }
+        result.put("expressInfo", List.of());
 
         return ResponseUtil.ok(result);
 
@@ -654,9 +637,6 @@ public class WxOrderService {
         notifyService.notifyMail("新订单通知", order.toString());
         // 这里微信的短信平台对参数长度有限制，所以将订单号只截取后6位
         notifyService.notifySmsTemplateSync(order.getMobile(), NotifyType.PAY_SUCCEED, new String[]{orderSn.substring(8, 14)});
-
-        // 取消订单超时未支付任务
-        taskService.removeTask(new OrderUnpaidTask(order.getId()));
 
         return WxPayNotifyResponse.success("处理成功!");
     }

@@ -4,7 +4,8 @@
   "description": "微信小程序——餐饮点餐商城，是针对餐饮行业推出的一套完整的餐饮解决方案，实现了用户在线点餐下单、外卖、叫号排队、支付、配送等功能，完美的使餐饮行业更高效便捷！",
   "main": "app.js",
   "scripts": {
-    "test": "echo \"Error: no test specified\" && exit 1"
+    "test": "echo \"Error: no test specified\" && exit 1",
+    "postinstall": "node scripts/patch-vant.cjs"
   },
   "repository": {
     "type": "git",
@@ -18,7 +19,7 @@
   "homepage": "https://github.com/woniudiancang/bee#readme",
   "dependencies": {
     "@vant/weapp": "^1.11.7",
-    "apifm-wxapi": "^26.8.9",
+    "apifm-wxapi": "26.11.10",
     "wxbarcode": "^1.0.2"
   },
   "devDependencies": {
