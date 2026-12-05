@@ -108,26 +108,115 @@ public class JxcCartPriceIntegrationTest {
 
         BigDecimal stored = jdbcTemplate.queryForObject(
                 "select price from litemall_cart where user_id = ?", BigDecimal.class, userId);
-        assertEquals(0, LIST_PRICE.compareTo(stored), "非会员按普通价入缓存");
+        assertEquals(0, MEMBER_PRICE.compareTo(stored), "默认会员价入缓存");
+    }
+
+    @Test
+    public void splitsCutOptionsAndDeletesOnlyTheChosenLine() {
+        LitemallCart cut = cartRequest();
+        cut.setNumber((short) 1);
+        cut.setCutRequested(true);
+        assertErrno(0, cartController.add(userId, cut));
+        LitemallCart uncut = cartRequest();
+        uncut.setNumber((short) 1);
+        uncut.setCutRequested(false);
+        assertErrno(0, cartController.add(userId, uncut));
+        LitemallCart anotherCut = cartRequest();
+        anotherCut.setNumber((short) 1);
+        anotherCut.setCutRequested(true);
+        assertErrno(0, cartController.add(userId, anotherCut));
+
+        List<Map<String, Object>> rows = jdbcTemplate.queryForList(
+                "select id, number, specifications from litemall_cart where user_id = ? and deleted = 0 order by number desc", userId);
+        assertEquals(2, rows.size());
+        assertEquals(2, ((Number) rows.getFirst().get("number")).intValue());
+        assertTrue(rows.getFirst().get("specifications").toString().contains("切开：是"));
+        assertTrue(rows.getLast().get("specifications").toString().contains("切开：否"));
+
+        assertErrno(0, cartController.delete(userId, "{\"cartIds\":[" + rows.getLast().get("id") + "]}"));
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from litemall_cart where user_id = ? and deleted = 0", Integer.class, userId));
+    }
+
+    @Test
+    public void reorderUsesOwnedOrderAndKeepsCutOptionsAtCurrentPrice() {
+        String sn = "reorder-" + RUN_ID;
+        jdbcTemplate.update("""
+                insert into litemall_order (user_id, order_sn, order_status, consignee, mobile, address,
+                    goods_price, freight_price, coupon_price, integral_price, groupon_price, order_price, actual_price)
+                values (?, ?, 401, 'fixture', '', '', 3, 0, 0, 0, 0, 3, 3)
+                """, userId, sn);
+        int orderId = jdbcTemplate.queryForObject("select id from litemall_order where order_sn = ?", Integer.class, sn);
+        try {
+            jdbcTemplate.update("""
+                    insert into litemall_order_goods (order_id, goods_id, product_id, goods_name, number, specifications, price)
+                    values (?, ?, ?, 'fixture', 2, '["半斤","切开：是"]', 1),
+                           (?, ?, ?, 'fixture', 1, '["半斤","切开：否"]', 1),
+                           (?, ?, -1, 'invalid SKU', 1, '[]', 1)
+                    """, orderId, goodsId, productId, orderId, goodsId, productId, orderId, goodsId);
+            var request = new WxCartController.ReorderRequest(orderId);
+            assertFalse(errno(asMap(cartController.reorder(userId + 1, request))) == 0);
+            assertEquals(0, jdbcTemplate.queryForObject(
+                    "select count(*) from litemall_cart where user_id = ?", Integer.class, userId));
+
+            var response = asMap(cartController.reorder(userId, request));
+            assertEquals(0, errno(response));
+            var result = asMap(response.get("data"));
+            assertEquals(3, result.get("added"));
+            assertEquals(1, ((List<?>) result.get("skipped")).size());
+            var rows = jdbcTemplate.queryForList("""
+                    select number, price, specifications from litemall_cart where user_id = ? order by number desc
+                    """, userId);
+            assertEquals(2, rows.size());
+            assertEquals(2, ((Number) rows.getFirst().get("number")).intValue());
+            assertEquals(0, MEMBER_PRICE.compareTo(decimal(rows.getFirst().get("price"))));
+            assertTrue(rows.getFirst().get("specifications").toString().contains("切开：是"));
+            assertTrue(rows.getLast().get("specifications").toString().contains("切开：否"));
+        } finally {
+            jdbcTemplate.update("delete from litemall_order_goods where order_id = ?", orderId);
+            jdbcTemplate.update("delete from litemall_order where id = ?", orderId);
+        }
+    }
+
+    @Test
+    public void chiliStaysFreeAndCannotExceedFiveBags() {
+        jdbcTemplate.update("update litemall_goods set goods_sn = 'JXC-COND-CHILI' where id = ?", goodsId);
+        LitemallCart chili = cartRequest();
+        chili.setNumber((short) 5);
+        assertErrno(0, cartController.add(userId, chili));
+        LitemallCart extra = cartRequest();
+        extra.setNumber((short) 1);
+        assertFalse(errno(asMap(cartController.add(userId, extra))) == 0);
+        Map<String, Object> stored = jdbcTemplate.queryForMap(
+                "select price, number from litemall_cart where user_id = ? and deleted = 0", userId);
+        assertEquals(0, ((BigDecimal) stored.get("price")).signum());
+        assertEquals(5, ((Number) stored.get("number")).intValue());
+
+        String name = jdbcTemplate.queryForObject("select name from litemall_goods where id = ?", String.class, goodsId);
+        Map<String, Object> listing = asMap(goodsController.list(null, null, name, null, null,
+                userId, 1, 10, "add_time", "desc"));
+        assertEquals(0, errno(listing));
+        List<?> items = (List<?>) asMap(listing.get("data")).get("list");
+        var goods = (org.linlinjava.litemall.core.jxc.PricedGoods) items.getFirst();
+        assertEquals("JXC-COND-CHILI", goods.getGoodsSn());
+        assertEquals(0, goods.getPrice().signum());
     }
 
     // ------------------------------------------------------------------ 2. 会员后重算，不清空
 
     @Test
-    public void memberActivationRepricesCartWithoutClearing() {
+    public void defaultMembershipPricesCartWithoutActivation() {
         assertErrno(0, cartController.add(userId, cartRequest()));
         Integer cartIdBefore = jdbcTemplate.queryForObject(
                 "select id from litemall_cart where user_id = ?", Integer.class, userId);
 
-        assertErrno(0, memberService.activateByCode(userId,
-                System.getenv().getOrDefault("JXC_TEST_MEMBER_CODE", "TEST-MEMBER-CODE"), "req-" + RUN_ID + "-act"));
 
         Map<String, Object> body = asMap(cartController.index(userId));
         assertEquals(Integer.valueOf(0), errno(body));
 
         Map<String, Object> data = asMap(body.get("data"));
         List<?> cartList = (List<?>) data.get("cartList");
-        assertEquals(1, cartList.size(), "会员激活不能清空购物车");
+        assertEquals(1, cartList.size(), "读取会员价时保留购物车");
         Map<String, Object> row = json(cartList.get(0));
         assertEquals(cartIdBefore, ((Number) row.get("id")).intValue(), "购物车行必须是原来那一行");
         assertEquals(0, MEMBER_PRICE.compareTo(decimal(row.get("price"))), "会员看到 88 折单价");
@@ -146,7 +235,6 @@ public class JxcCartPriceIntegrationTest {
     @Test
     public void disabledMemberFallsBackToListPrice() {
         assertErrno(0, cartController.add(userId, cartRequest()));
-        assertErrno(0, memberService.activateByCode(userId, System.getenv().getOrDefault("JXC_TEST_MEMBER_CODE", "TEST-MEMBER-CODE"), "req-" + RUN_ID + "-d1"));
         Integer version = memberService.currentProfile(userId, java.time.Clock.systemDefaultZone()).getVersion();
         assertErrno(0, memberService.disable(userId, version, "req-" + RUN_ID + "-d2", "tester", "欠费"));
 
@@ -182,7 +270,7 @@ public class JxcCartPriceIntegrationTest {
 
     @Test
     public void goodsDetailPricesEachSku() {
-        Map<String, Object> body = asMap(goodsController.detail(userId, goodsId));
+        Map<String, Object> body = asMap(goodsController.detail(null, goodsId));
         assertEquals(Integer.valueOf(0), errno(body));
         Map<String, Object> data = asMap(body.get("data"));
         List<?> productList = (List<?>) data.get("productList");
@@ -200,8 +288,7 @@ public class JxcCartPriceIntegrationTest {
     }
 
     @Test
-    public void memberSeesDiscountedDetail() {
-        assertErrno(0, memberService.activateByCode(userId, System.getenv().getOrDefault("JXC_TEST_MEMBER_CODE", "TEST-MEMBER-CODE"), "req-" + RUN_ID + "-g1"));
+    public void defaultMemberSeesDiscountedDetail() {
 
         Map<String, Object> body = asMap(goodsController.detail(userId, goodsId));
         Map<String, Object> data = asMap(body.get("data"));

@@ -50,9 +50,10 @@ class FeieyunPrintGatewayTest {
         });
         server.start();
         renderer = mock(JxcReceiptRenderer.class);
-        when(renderer.render(task)).thenReturn("     结账单 · 自取\n     取餐码 381527\n备注 <B> &lt; 分开装\n");
+        when(renderer.renderFeie(task)).thenReturn("<C>结账单 · 自取</C><BR><C>取餐码</C><BR><CB><BOLD>381527</BOLD></CB><BR>备注 ＜B＞ ＆lt; 分开装<BR>");
         URI base = URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/Api/Open/");
-        gateway = new FeieyunPrintGateway(renderer, "test@example.invalid", "fake-ukey", "test-sn", base);
+        when(renderer.orderStore(task)).thenReturn("zhengyuan");
+        gateway = new FeieyunPrintGateway(renderer, "test@example.invalid", "fake-ukey", "test-sn", "haibin-sn", base);
     }
 
     @AfterEach
@@ -74,7 +75,7 @@ class FeieyunPrintGatewayTest {
         String signInput = "test@example.invalidfake-ukey" + form.get().get("stime");
         assertEquals(HexFormat.of().formatHex(MessageDigest.getInstance("SHA-1").digest(signInput.getBytes(UTF_8))),
                 form.get().get("sig"));
-        assertEquals("<CB>结账单 · 自取</CB><BR><CB>取餐码 381527</CB><BR>备注 ＜B＞ ＆lt; 分开装<BR>",
+        assertEquals("<C>结账单 · 自取</C><BR><C>取餐码</C><BR><CB><BOLD>381527</BOLD></CB><BR>备注 ＜B＞ ＆lt; 分开装<BR>",
                 form.get().get("content"));
 
         reply.set("{\"ret\":0,\"data\":false}");
@@ -98,8 +99,28 @@ class FeieyunPrintGatewayTest {
     }
 
     @Test
+    void sendsHaibinInitialAndReprintToHaibinPrinter() {
+        when(renderer.orderStore(task)).thenReturn("haibin");
+        reply.set("{\"ret\":0,\"data\":\"test_haibin\"}");
+        gateway.print(task);
+        assertEquals("haibin-sn", form.get().get("sn"));
+        task.setTaskType("PRINT:REPRINT");
+        gateway.print(task);
+        assertEquals("haibin-sn", form.get().get("sn"));
+    }
+
+    @Test
+    void doesNotSendHaibinOrderToMainPrinterWhenUnconfigured() {
+        when(renderer.orderStore(task)).thenReturn("haibin");
+        var unconfigured = new FeieyunPrintGateway(renderer, "test@example.invalid", "fake-ukey", "test-sn", "",
+                URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/Api/Open/"));
+        assertThrows(IllegalStateException.class, () -> unconfigured.print(task));
+        assertEquals(0, requests.get());
+    }
+
+    @Test
     void rejectsOversizedReceiptBeforeSending() {
-        when(renderer.render(task)).thenReturn("例".repeat(1700));
+        when(renderer.renderFeie(task)).thenReturn("例".repeat(1700));
         assertThrows(IllegalStateException.class, () -> gateway.print(task));
         assertEquals(0, requests.get());
     }

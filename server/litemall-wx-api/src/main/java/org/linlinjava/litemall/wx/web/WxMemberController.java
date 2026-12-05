@@ -1,7 +1,6 @@
 package org.linlinjava.litemall.wx.web;
 
 import org.linlinjava.litemall.core.jxc.JxcMemberService;
-import org.linlinjava.litemall.core.jxc.MemberActivationCommand;
 import org.linlinjava.litemall.core.util.ResponseUtil;
 import org.linlinjava.litemall.wx.annotation.LoginUser;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -28,15 +27,9 @@ public class WxMemberController {
         return memberService.profile(userId);
     }
 
+    /** 兼容仍调用旧入口的小程序，返回当前资料。 */
     @PostMapping("/activate")
-    public Object activate(@LoginUser Integer userId,
-                           @RequestBody MemberActivationCommand command) {
-        if (userId == null) {
-            return ResponseUtil.unlogin();
-        }
-        if (command == null) {
-            return ResponseUtil.badArgument();
-        }
-        return memberService.activateByCode(userId, command.getActivationCode(), command.getRequestId());
+    public Object activate(@LoginUser Integer userId) {
+        return memberService.profile(userId);
     }
 }

@@ -1,6 +1,10 @@
 package org.linlinjava.litemall.wx.web;
 
 import org.apache.commons.lang3.ObjectUtils;
+import org.linlinjava.litemall.core.jxc.JxcCartOptions;
+import org.linlinjava.litemall.db.dao.JxcOrderMapper;
+import org.springframework.transaction.annotation.Isolation;
+import org.springframework.transaction.annotation.Transactional;
 import org.apache.commons.lang3.StringUtils;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
@@ -52,6 +56,12 @@ public class WxCartController {
     private CouponVerifyService couponVerifyService;
     @Autowired
     private JxcPricingService pricingService;
+    @Autowired
+    private JxcOrderMapper orderMapper;
+    @Autowired
+    private LitemallOrderService orderService;
+    @Autowired
+    private LitemallOrderGoodsService orderGoodsService;
 
     /**
      * 用户购物车信息
@@ -83,10 +93,12 @@ public class WxCartController {
             }
 
             // 购物车里的 price 只是缓存：每次按当前商品价与当前会员资格重算，并回写缓存供下单锁价
-            PriceQuote quote = pricingService.resolvePrice(product.getPrice(), profile);
+            PriceQuote quote = pricingService.resolveGoodsPrice(goods.getGoodsSn(), product.getPrice(), profile);
             if (cart.getPrice() == null || cart.getPrice().compareTo(quote.getUnitPrice()) != 0) {
-                cart.setPrice(quote.getUnitPrice());
-                cartService.updateById(cart);
+                cartService.updateCachedPrice(cart.getId(), quote.getUnitPrice());
+            }
+            if (!JxcCartOptions.allowsCut(goods.getGoodsSn(), goods.getCutEnabled())) {
+                cart.setSpecifications(JxcCartOptions.withoutCutOption(cart.getSpecifications()));
             }
             cartList.add(pricingService.priceCartLine(cart, quote));
         }
@@ -126,150 +138,114 @@ public class WxCartController {
      * @param cart   购物车商品信息， { goodsId: xxx, productId: xxx, number: xxx }
      * @return 加入购物车操作结果
      */
+    @Transactional
     @PostMapping("add")
     public Object add(@LoginUser Integer userId, @RequestBody LitemallCart cart) {
-        if (userId == null) {
-            return ResponseUtil.unlogin();
-        }
-        if (cart == null) {
-            return ResponseUtil.badArgument();
-        }
-
-        // 价格只能由服务端算：客户端带 price 一律拒绝，避免静默改价
-        if (cart.getPrice() != null) {
-            return JxcPriceCode.readonlyPriceField();
-        }
-
-        Integer productId = cart.getProductId();
-        Integer number = cart.getNumber().intValue();
-        Integer goodsId = cart.getGoodsId();
-        if (!ObjectUtils.allNotNull(productId, number, goodsId)) {
-            return ResponseUtil.badArgument();
-        }
-        if(number <= 0){
-            return ResponseUtil.badArgument();
-        }
-
-        //判断商品是否可以购买
-        LitemallGoods goods = goodsService.findById(goodsId);
-        if (goods == null || !goods.getIsOnSale()) {
-            return ResponseUtil.fail(GOODS_UNSHELVE, "商品已下架");
-        }
-
-        LitemallGoodsProduct product = productService.findById(productId);
-        //判断购物车中是否存在此规格商品
-        LitemallCart existCart = cartService.queryExist(goodsId, productId, userId);
-        if (existCart == null) {
-            //取得规格的信息,判断规格库存
-            if (product == null || number > product.getNumber()) {
-                return ResponseUtil.fail(GOODS_NO_STOCK, "库存不足");
-            }
-
-            cart.setId(null);
-            cart.setGoodsSn(goods.getGoodsSn());
-            cart.setGoodsName((goods.getName()));
-            if(StringUtils.isEmpty(product.getUrl())){
-                cart.setPicUrl(goods.getPicUrl());
-            }
-            else{
-                cart.setPicUrl(product.getUrl());
-            }
-            cart.setPrice(pricingService.resolvePrice(product.getPrice(), userId).getUnitPrice());
-            cart.setSpecifications(product.getSpecifications());
-            cart.setUserId(userId);
-            cart.setChecked(true);
-            cartService.add(cart);
-        } else {
-            //取得规格的信息,判断规格库存
-            int num = existCart.getNumber() + number;
-            if (num > product.getNumber()) {
-                return ResponseUtil.fail(GOODS_NO_STOCK, "库存不足");
-            }
-            existCart.setNumber((short) num);
-            if (cartService.updateById(existCart) == 0) {
-                return ResponseUtil.updatedDataFailed();
-            }
-        }
-
-        return goodscount(userId);
+        return addToCart(userId, cart, false);
     }
 
-    /**
-     * 立即购买
-     * <p>
-     * 和add方法的区别在于：
-     * 1. 如果购物车内已经存在购物车货品，前者的逻辑是数量添加，这里的逻辑是数量覆盖
-     * 2. 添加成功以后，前者的逻辑是返回当前购物车商品数量，这里的逻辑是返回对应购物车项的ID
-     *
-     * @param userId 用户ID
-     * @param cart   购物车商品信息， { goodsId: xxx, productId: xxx, number: xxx }
-     * @return 立即购买操作结果
-     */
+    @Transactional
     @PostMapping("fastadd")
     public Object fastadd(@LoginUser Integer userId, @RequestBody LitemallCart cart) {
-        if (userId == null) {
-            return ResponseUtil.unlogin();
-        }
-        if (cart == null) {
-            return ResponseUtil.badArgument();
-        }
-        // 价格只能由服务端算：客户端带 price 一律拒绝，避免静默改价
-        if (cart.getPrice() != null) {
-            return JxcPriceCode.readonlyPriceField();
+        return addToCart(userId, cart, true);
+    }
+
+    public record ReorderRequest(Integer orderId) {}
+
+    @Transactional(isolation = Isolation.READ_COMMITTED)
+    @PostMapping("reorder")
+    public Object reorder(@LoginUser Integer userId, @RequestBody ReorderRequest request) {
+        if (userId == null) return ResponseUtil.unlogin();
+        if (request == null || request.orderId() == null) return ResponseUtil.badArgument();
+        if (orderService.findById(userId, request.orderId()) == null) {
+            return ResponseUtil.badArgumentValue();
         }
 
+        // Keep SKU lock order consistent when two orders contain the same items.
+        var lines = orderGoodsService.queryByOid(request.orderId()).stream()
+                .sorted(Comparator.comparing(LitemallOrderGoods::getProductId, Comparator.nullsLast(Integer::compareTo)))
+                .toList();
+        int added = 0;
+        var skipped = new ArrayList<Map<String, String>>();
+        for (var line : lines) {
+            var cart = new LitemallCart();
+            cart.setGoodsId(line.getGoodsId());
+            cart.setProductId(line.getProductId());
+            cart.setNumber(line.getNumber());
+            cart.setCutRequested(JxcCartOptions.cutRequested(line.getSpecifications()));
+            var result = addToCart(userId, cart, false, true);
+            if (result instanceof Map<?, ?> response && Integer.valueOf(0).equals(response.get("errno"))) {
+                added += line.getNumber();
+            } else {
+                var message = result instanceof Map<?, ?> response ? response.get("errmsg") : null;
+                skipped.add(Map.of("name", Objects.toString(line.getGoodsName(), "商品"),
+                        "reason", Objects.toString(message, "加购失败")));
+            }
+        }
+        return ResponseUtil.ok(Map.of("added", added, "skipped", skipped));
+    }
+
+    private Object addToCart(Integer userId, LitemallCart cart, boolean replaceQuantity) {
+        return addToCart(userId, cart, replaceQuantity, false);
+    }
+
+    private Object addToCart(Integer userId, LitemallCart cart, boolean replaceQuantity, boolean fromOrder) {
+        if (userId == null) return ResponseUtil.unlogin();
+        if (cart == null) return ResponseUtil.badArgument();
+        if (cart.getPrice() != null) return JxcPriceCode.readonlyPriceField();
         Integer productId = cart.getProductId();
-        Integer number = cart.getNumber().intValue();
         Integer goodsId = cart.getGoodsId();
-        if (!ObjectUtils.allNotNull(productId, number, goodsId)) {
-            return ResponseUtil.badArgument();
-        }
-        if(number <= 0){
+        Short number = cart.getNumber();
+        if (!ObjectUtils.allNotNull(goodsId, productId, number) || number <= 0) {
             return ResponseUtil.badArgument();
         }
 
-        //判断商品是否可以购买
+        // 同 SKU 的两种切开选项共享库存。先取 SKU 锁，再读取购物车各行。
+        JxcSkuSaleRow sku = orderMapper.lockSkuForSale(productId);
+        if (sku == null || Boolean.TRUE.equals(sku.getDeleted()) || !goodsId.equals(sku.getGoodsId())) {
+            return ResponseUtil.fail(GOODS_NO_STOCK, "商品规格已失效");
+        }
         LitemallGoods goods = goodsService.findById(goodsId);
-        if (goods == null || !goods.getIsOnSale()) {
+        if (goods == null || !Boolean.TRUE.equals(goods.getIsOnSale())) {
             return ResponseUtil.fail(GOODS_UNSHELVE, "商品已下架");
         }
 
-        LitemallGoodsProduct product = productService.findById(productId);
-        //判断购物车中是否存在此规格商品
-        LitemallCart existCart = cartService.queryExist(goodsId, productId, userId);
-        if (existCart == null) {
-            //取得规格的信息,判断规格库存
-            if (product == null || number > product.getNumber()) {
-                return ResponseUtil.fail(GOODS_NO_STOCK, "库存不足");
-            }
+        boolean chili = JxcCartOptions.isChili(goods.getGoodsSn());
+        Boolean cutRequested = JxcCartOptions.allowsCut(goods.getGoodsSn(), goods.getCutEnabled())
+                ? cart.getCutRequested() : null;
+        List<LitemallCart> matchingSku = cartService.queryBySku(goodsId, productId, userId);
+        LitemallCart existing = matchingSku.stream()
+                .filter(line -> Objects.equals(JxcCartOptions.cutRequested(line.getSpecifications()), cutRequested))
+                .findFirst().orElse(null);
+        int existingQuantity = existing == null ? 0 : existing.getNumber();
+        int newQuantity = replaceQuantity ? number : existingQuantity + number;
+        int total = matchingSku.stream().mapToInt(LitemallCart::getNumber).sum() - existingQuantity + newQuantity;
+        if (chili && total > JxcCartOptions.CHILI_LIMIT) {
+            return ResponseUtil.fail(GOODS_NO_STOCK, "辣椒面每单最多 5 包");
+        }
+        if (total > sku.getNumber() || total > Short.MAX_VALUE) {
+            return ResponseUtil.fail(GOODS_NO_STOCK, "库存不足");
+        }
 
+        if (existing == null) {
+            LitemallGoodsProduct product = productService.findById(productId);
             cart.setId(null);
             cart.setGoodsSn(goods.getGoodsSn());
-            cart.setGoodsName((goods.getName()));
-            if(StringUtils.isEmpty(product.getUrl())){
-                cart.setPicUrl(goods.getPicUrl());
-            }
-            else{
-                cart.setPicUrl(product.getUrl());
-            }
-            cart.setPrice(pricingService.resolvePrice(product.getPrice(), userId).getUnitPrice());
-            cart.setSpecifications(product.getSpecifications());
+            cart.setGoodsName(goods.getName());
+            cart.setPicUrl(StringUtils.defaultIfEmpty(sku.getUrl(), goods.getPicUrl()));
+            cart.setPrice(pricingService.resolveGoodsPrice(goods.getGoodsSn(), sku.getPrice(),
+                    pricingService.currentProfile(userId)).getUnitPrice());
+            cart.setSpecifications(JxcCartOptions.withCutOption(product.getSpecifications(), cutRequested));
             cart.setUserId(userId);
             cart.setChecked(true);
             cartService.add(cart);
         } else {
-            //取得规格的信息,判断规格库存
-            int num = number;
-            if (num > product.getNumber()) {
-                return ResponseUtil.fail(GOODS_NO_STOCK, "库存不足");
-            }
-            existCart.setNumber((short) num);
-            if (cartService.updateById(existCart) == 0) {
-                return ResponseUtil.updatedDataFailed();
-            }
+            existing.setNumber((short) newQuantity);
+            if (fromOrder) existing.setChecked(true);
+            if (cartService.updateById(existing) == 0) return ResponseUtil.updatedDataFailed();
         }
-
-        return ResponseUtil.ok(existCart != null ? existCart.getId() : cart.getId());
+        if (fromOrder) return ResponseUtil.ok();
+        return replaceQuantity ? ResponseUtil.ok(existing == null ? cart.getId() : existing.getId()) : goodscount(userId);
     }
 
     /**
@@ -279,13 +255,15 @@ public class WxCartController {
      * @param cart   购物车商品信息， { id: xxx, goodsId: xxx, productId: xxx, number: xxx }
      * @return 修改结果
      */
+    @Transactional
     @PostMapping("update")
     public Object update(@LoginUser Integer userId, @RequestBody LitemallCart cart) {
         if (userId == null) {
             return ResponseUtil.unlogin();
         }
+        if (cart == null) return ResponseUtil.badArgument();
         Integer productId = cart.getProductId();
-        Integer number = cart.getNumber().intValue();
+        Short number = cart.getNumber();
         Integer goodsId = cart.getGoodsId();
         Integer id = cart.getId();
         if (!ObjectUtils.allNotNull(id, productId, number, goodsId)) {
@@ -294,6 +272,8 @@ public class WxCartController {
         if(number <= 0){
             return ResponseUtil.badArgument();
         }
+
+        JxcSkuSaleRow sku = orderMapper.lockSkuForSale(productId);
 
         //判断是否存在该订单
         // 如果不存在，直接返回错误
@@ -316,13 +296,17 @@ public class WxCartController {
             return ResponseUtil.fail(GOODS_UNSHELVE, "商品已下架");
         }
 
-        //取得规格的信息,判断规格库存
-        LitemallGoodsProduct product = productService.findById(productId);
-        if (product == null || product.getNumber() < number) {
+        int total = cartService.queryBySku(goodsId, productId, userId).stream()
+                .mapToInt(LitemallCart::getNumber).sum() - existCart.getNumber() + number;
+        if (JxcCartOptions.isChili(goods.getGoodsSn()) && total > JxcCartOptions.CHILI_LIMIT) {
+            return ResponseUtil.fail(GOODS_NO_STOCK, "辣椒面每单最多 5 包");
+        }
+        if (sku == null || Boolean.TRUE.equals(sku.getDeleted()) || !goodsId.equals(sku.getGoodsId())
+                || total > sku.getNumber() || total > Short.MAX_VALUE) {
             return ResponseUtil.fail(GOODS_UNSHELVE, "库存不足");
         }
 
-        existCart.setNumber(number.shortValue());
+        existCart.setNumber(number);
         if (cartService.updateById(existCart) == 0) {
             return ResponseUtil.updatedDataFailed();
         }
@@ -385,6 +369,11 @@ public class WxCartController {
             return ResponseUtil.badArgument();
         }
 
+        List<Integer> cartIds = JacksonUtil.parseIntegerList(body, "cartIds");
+        if (cartIds != null && !cartIds.isEmpty()) {
+            cartService.deleteLines(userId, cartIds);
+            return index(userId);
+        }
         List<Integer> productIds = JacksonUtil.parseIntegerList(body, "productIds");
 
         if (productIds == null || productIds.size() == 0) {

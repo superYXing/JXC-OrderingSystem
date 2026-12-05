@@ -33,9 +33,16 @@ test('uses the selected POI name when the address ends at the county', () => {
 test('chooseLocation success fills the address form without replacing contact or default', () => {
   let page
   global.Page = value => { page = value }
-  global.wx = { chooseLocation: ({ success }) => success({
+  const centers = []
+  const api = require('../utils/jxc-api')
+  const originalPosition = api.recentPosition
+  api.recentPosition = () => ({ latitude: 39.6, longitude: 117.2 })
+  global.wx = { chooseLocation: ({ latitude, longitude, success }) => {
+    centers.push({ latitude, longitude })
+    success({
     name: '测试地点', address: '天津市宝坻区建设路18号', latitude: 39.7, longitude: 117.3
-  }) }
+    })
+  } }
   try {
     require('../packages/address/pages/jxc-address/index')
     page.setData = patch => Object.assign(page.data, patch)
@@ -48,7 +55,13 @@ test('chooseLocation success fills the address form without replacing contact or
     assert.equal(page.data.form.name, '收货人')
     assert.equal(page.data.form.tel, '13800138000')
     assert.equal(page.data.form.isDefault, true)
+    page.chooseLocation()
+    assert.deepEqual(centers, [
+      { latitude: 39.6, longitude: 117.2 },
+      { latitude: 39.7, longitude: 117.3 }
+    ])
   } finally {
+    api.recentPosition = originalPosition
     delete global.Page
     delete global.wx
   }

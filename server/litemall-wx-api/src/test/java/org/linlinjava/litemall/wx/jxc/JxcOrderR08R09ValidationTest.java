@@ -336,14 +336,14 @@ public class JxcOrderR08R09ValidationTest {
         int orderId = ((Number) asMap(resp.get("data")).get("orderId")).intValue();
         BigDecimal goodsPrice = jdbcTemplate.queryForObject(
                 "select goods_price from litemall_order where id = ?", BigDecimal.class, orderId);
-        assertEquals(0, goodsPrice.compareTo(new BigDecimal("12.00")),
-                "成交价必须以取得行锁后的当前读为准（应为 12.00），实际 " + goodsPrice);
+        assertEquals(0, goodsPrice.compareTo(new BigDecimal("10.56")),
+                "成交价必须以取得行锁后的当前普通价 12.00 计算会员价（应为 10.56），实际 " + goodsPrice);
         assertEquals(99, stockOf(productId), "库存恰扣 1");
     }
 
     /**
      * 顺序二：下单先取得全部行锁（钩子确认持锁时刻），后台编辑随后才尝试取锁。
-     * 订单按取得锁时的价格 10.00 成交；后台编辑基于过期 expectedNumber（100）按 C2 协议
+     * 订单按取得锁时的普通价 10.00 计算会员价 8.80；后台编辑基于过期 expectedNumber（100）按 C2 协议
      * 在锁内复核被拒（505），库存保持 99，不留半成品改价。
      */
     @Test
@@ -394,8 +394,8 @@ public class JxcOrderR08R09ValidationTest {
         int orderId = ((Number) asMap(resp.get("data")).get("orderId")).intValue();
         BigDecimal goodsPrice = jdbcTemplate.queryForObject(
                 "select goods_price from litemall_order where id = ?", BigDecimal.class, orderId);
-        assertEquals(0, goodsPrice.compareTo(new BigDecimal("10.00")),
-                "下单先取得锁：按取得锁时的价格 10.00 成交，实际 " + goodsPrice);
+        assertEquals(0, goodsPrice.compareTo(new BigDecimal("8.80")),
+                "下单先取得锁：按取得锁时的普通价 10.00 计算会员价 8.80，实际 " + goodsPrice);
         assertEquals(505, ((Number) adminResp.get("errno")).intValue(),
                 "后台编辑锁后复核到库存已变化，应按 C2 协议返回 505：" + adminResp);
         assertEquals(99, stockOf(productId), "库存保持提交方扣减后的 99，不留半成品改价");

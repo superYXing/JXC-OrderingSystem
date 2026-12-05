@@ -28,4 +28,13 @@
         from litemall_order_goods
         group by substr(add_time,1, 10)
     </select>
+    <select id="paidOrdersByDay" resultType="map">
+        select date_format(pay_time, '%Y-%m-%d') as day,
+               count(*) as orders,
+               sum(actual_price) as amount
+        from litemall_order
+        where deleted = 0 and pay_time &gt;= #{from} and pay_time &lt; #{until}
+        group by date_format(pay_time, '%Y-%m-%d')
+        order by day
+    </select>
 </mapper>

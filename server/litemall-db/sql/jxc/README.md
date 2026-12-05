@@ -32,7 +32,7 @@ docker exec jxc-mysql-local mysql -ulitemall -plitemall123456 litemall -e \
 | 对象 | 用途 |
 | --- | --- |
 | `jxc_member_profile` | 会员资料，主键即 `litemall_user.id`；状态 NORMAL/ACTIVE/DISABLED/EXPIRED |
-| `jxc_member_shared_code` | 共享激活码（部署时设置并启用），只由服务端读取，不经接口输出 |
+| `jxc_member_shared_code` | 固定共享激活码（默认 `JXC1001`），只由服务端读取，不经接口输出 |
 | `jxc_member_audit` | 开通/停用/恢复/修改审计，`(user_id, request_id)` 唯一用于幂等；不记录激活码明文 |
 
 V002 预留给 C4 的媒体引用迁移（`V002__media_reference.sql`），先做 C5 时编号不连续属预期。
@@ -53,7 +53,7 @@ V002 预留给 C4 的媒体引用迁移（`V002__media_reference.sql`），先�
 
 ## V010__wechat_pay_refund.sql
 
-支付流水记录通道及微信交易号，订单保存自动退款截止与待审核标志，退款记录保存可见原因。部署时先核对 `jxc_schema_migration`，仅对未应用 V010 的库执行一次。已有模拟流水自动归类 `MOCK`。云端凭据与联调流程见 生产微信支付配置。
+支付流水记录通道及微信交易号，订单保存自动退款截止与待审核标志，退款记录保存可见原因。部署时先核对 `jxc_schema_migration`，仅对未应用 V010 的库执行一次。已有模拟流水自动归类 `MOCK`。云端凭据与联调流程见 [微信支付](../../../../docs/setup/integrations/wxpay-adapter.md)。
 
 ## V011__feie_print_tracking.sql
 
@@ -61,4 +61,12 @@ V002 预留给 C4 的媒体引用迁移（`V002__media_reference.sql`），先�
 
 ## V012__wx_customer_session.sql
 
-新增顾客登录会话表，登记会话 ID、用户 ID 和过期时间。先查迁移版本，对缺少 V012 的目标库执行一次。登录会话有效期两小时，顾客退出后即删除当前会话。多实例共享该表和同一环境的签名密钥，详见[仓库说明](../../../../README.md)。
+新增顾客登录会话表，登记会话 ID、用户 ID 和过期时间。先查迁移版本，对缺少 V012 的目标库执行一次。登录会话有效期两小时，顾客退出后即删除当前会话。多实例共享该表和同一环境的签名密钥，详见[部署说明](../../../../docs/deploy/runbook-cloudrun.md#4-云托管环境变量只在首次或变更时配)。
+
+## V013__daily_pickup_code.sql
+
+新增自取订单号码和门店日流水，以北京时间日期作为流水主键。每个自然日使用 0001 至 9999，号码前两位取当月日号。旧履约的原号码继续用于查看和补打，当天旧号码与新号冲突时跳过已占号码。先在目标库应用 V013，再启用新版后端。订单和小票均以已保存的号码为准。
+
+## V017__receipt_template.sql
+
+按 pickup 和 delivery 保存 58 mm 飞鹅小票模板。V017 可重复执行，应先迁移再发版。未保存模板时使用后端默认票面。

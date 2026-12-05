@@ -1,5 +1,7 @@
 package org.linlinjava.litemall.wx.service;
 
+import org.linlinjava.litemall.core.jxc.JxcFulfillmentService;
+import org.linlinjava.litemall.core.jxc.JxcStores;
 import org.linlinjava.litemall.core.jxc.JxcOrderCode;
 import org.linlinjava.litemall.core.jxc.JxcOrderSubmitService;
 import org.linlinjava.litemall.core.jxc.JxcSubmitException;
@@ -110,7 +112,7 @@ public class WxOrderService {
     @Autowired
     private JxcOrderMapper jxcOrderMapper;
     @Autowired
-    private org.linlinjava.litemall.core.jxc.JxcFulfillmentService fulfillmentService;
+    private JxcFulfillmentService fulfillmentService;
     @Autowired
     private org.linlinjava.litemall.db.dao.JxcRefundRecordMapper jxcRefundRecordMapper;
 
@@ -175,6 +177,7 @@ public class WxOrderService {
             Map<String, Object> orderVo = new HashMap<>();
             orderVo.put("id", o.getId());
             orderVo.put("orderSn", o.getOrderSn());
+            orderVo.put("addTime", o.getAddTime());
             orderVo.put("actualPrice", o.getActualPrice());
             orderVo.put("orderStatusText", OrderUtil.orderStatusText(o));
             orderVo.put("handleOption", OrderUtil.build(o));
@@ -182,11 +185,15 @@ public class WxOrderService {
             orderVo.put("payDeadline", deadlineMap.get(o.getId()));
             // O3：取货码（接单后顾客可见，随列表返回便于展示）
             Map<String, Object> fulfillment = fulfillmentMap.get(o.getId());
+            if (fulfillment != null) orderVo.put("fulfillmentMode", fulfillment.get("mode"));
             if (fulfillment != null && "PICKUP".equals(fulfillment.get("mode"))) {
-                orderVo.put("pickupState", fulfillment.get("state"));
-                orderVo.put("pickupCode", fulfillment.get("pickupCode"));
+                putPickupView(orderVo, o, (String) fulfillment.get("state"), (String) fulfillment.get("pickupCode"));
             }
-            // O4：取消/退款口径全部由服务端给出，客户端不再用取餐码猜接单状态
+            if (revisedFlow && Short.valueOf((short) 201).equals(o.getOrderStatus()) && fulfillment != null
+                    && "DELIVERY".equals(fulfillment.get("mode"))) {
+                orderVo.put("canConfirmDelivery", "READY".equals(fulfillment.get("state")));
+            }
+            // 取消/退款口径由服务端给出。
             putCancelAndView(orderVo, o, fulfillment, refundMap.get(o.getId()));
 
             LitemallGroupon groupon = grouponService.queryByOrderId(o.getId());
@@ -216,15 +223,40 @@ public class WxOrderService {
         return ResponseUtil.okList(orderVoList, orderList);
     }
 
+    @org.springframework.beans.factory.annotation.Value("${jxc.order.revised-flow:false}")
+    private boolean revisedFlow;
+
+    @Autowired
+    private org.linlinjava.litemall.core.jxc.JxcShopPolicy shopPolicy;
+
+    private void putPickupView(Map<String, Object> orderVo, LitemallOrder order, String state, String code) {
+        boolean ready = JxcFulfillmentService.STATE_READY.equals(state);
+        boolean active = Short.valueOf((short) 201).equals(order.getOrderStatus())
+                && (ready || JxcFulfillmentService.STATE_ACCEPTED.equals(state));
+        orderVo.put("pickupState", state);
+        orderVo.put("pickupCode", code);
+        orderVo.put("showPickupCode", active && code != null && !code.isBlank());
+        boolean blocked = revisedFlow && jxcOrderMapper.isRefundReviewPending(order.getId());
+        orderVo.put("pickupPaused", blocked && active);
+        orderVo.put("canConfirmPickup", active && ready && !blocked && code != null && !code.isBlank());
+        if (revisedFlow && active && order.getPayTime() != null) {
+            orderVo.put("autoCompleteAt", deadlineText(order.getPayTime().plusMinutes(shopPolicy.autoCompleteMinutes())));
+            if (ready) orderVo.put("orderStatusText", blocked ? "退款待审核" : "待取餐");
+        }
+    }
+
     /** 按本系统履约和资金记录展示取消操作及退款进度。 */
     private void putCancelAndView(Map<String, Object> orderVo, LitemallOrder order,
                                   Object fulfillmentRow,
                                   List<org.linlinjava.litemall.db.domain.JxcRefundRecord> refunds) {
         short status = order.getOrderStatus() == null ? 0 : order.getOrderStatus();
-        boolean reviewPending = status == 201 && jxcOrderMapper.isRefundReviewPending(order.getId());
+        boolean reviewPending = (status == 201 || revisedFlow && (status == 401 || status == 402))
+                && jxcOrderMapper.isRefundReviewPending(order.getId());
         String cancelMode = null;
         if (status == 101) {
             cancelMode = "UNPAID_CLOSE";
+        } else if (status == 201 && !reviewPending && revisedFlow) {
+            cancelMode = "REVIEW";
         } else if (status == 201 && !reviewPending) {
             java.time.LocalDateTime until = jxcOrderMapper.selectAutoRefundUntil(order.getId());
             cancelMode = fulfillmentRow == null && until != null
@@ -251,6 +283,7 @@ public class WxOrderService {
             refundState = "REFUND_ERROR";
         }
         orderVo.put("refundState", refundState);
+        orderVo.put("canContactShop", revisedFlow && (status == 201 || status == 401 || status == 402));
     }
 
     /**
@@ -276,8 +309,10 @@ public class WxOrderService {
         Map<String, Object> orderVo = new HashMap<String, Object>();
         orderVo.put("id", order.getId());
         orderVo.put("orderSn", order.getOrderSn());
+        orderVo.put("storeCode", JxcStores.orderStore(jxcOrderMapper.selectSubmitByOrderId(orderId)));
         orderVo.put("message", order.getMessage());
         orderVo.put("addTime", order.getAddTime());
+        orderVo.put("paid", order.getPayTime() != null);
         orderVo.put("consignee", order.getConsignee());
         orderVo.put("mobile", order.getMobile());
         orderVo.put("address", order.getAddress());
@@ -293,9 +328,11 @@ public class WxOrderService {
         orderVo.put("payDeadline", payDeadline == null ? null : deadlineText(payDeadline));
         // O3：自取履约状态与取货码（接单后可见）
         org.linlinjava.litemall.db.domain.JxcOrderFulfillment fulfillment = fulfillmentService.findByOrderId(order.getId());
+        if (fulfillment != null) {
+            orderVo.put("fulfillmentMode", fulfillment.getMode());
+        }
         if (fulfillment != null && "PICKUP".equals(fulfillment.getMode())) {
-            orderVo.put("pickupState", fulfillment.getState());
-            orderVo.put("pickupCode", fulfillment.getPickupCode());
+            putPickupView(orderVo, order, fulfillment.getState(), fulfillment.getPickupCode());
         }
         // O4：取消/退款口径与列表一致
         putCancelAndView(orderVo, order, fulfillment, jxcRefundRecordMapper.selectByOrder(order.getId()));
@@ -713,6 +750,14 @@ public class WxOrderService {
             return ResponseUtil.badArgumentValue();
         }
 
+        if (revisedFlow) {
+            var fulfillment = fulfillmentService.findByOrderId(orderId);
+            if (fulfillment != null) {
+                return "DELIVERY".equals(fulfillment.getMode())
+                        ? fulfillmentService.completeDelivery(orderId, "customer:" + userId, true)
+                        : fulfillmentService.completePickup(orderId, "customer:" + userId, true);
+            }
+        }
         OrderHandleOption handleOption = OrderUtil.build(order);
         if (!handleOption.isConfirm()) {
             return ResponseUtil.fail(ORDER_INVALID_OPERATION, "订单不能确认收货");
@@ -756,6 +801,9 @@ public class WxOrderService {
             return ResponseUtil.badArgumentValue();
         }
 
+        if (revisedFlow && jxcOrderMapper.isRefundReviewPending(orderId)) {
+            return ResponseUtil.fail(ORDER_INVALID_OPERATION, "退款申请待审核，暂不能删除订单");
+        }
         OrderHandleOption handleOption = OrderUtil.build(order);
         if (!handleOption.isDelete()) {
             return ResponseUtil.fail(ORDER_INVALID_OPERATION, "订单不能删除");

@@ -1,7 +1,4 @@
 {
   "navigationStyle": "custom",
-  "backgroundColor": "#FDE7D2",
-  "usingComponents": {
-    "system-error": "/components/system-error/index"
-  }
+  "backgroundColor": "#FDE7D2"
 }

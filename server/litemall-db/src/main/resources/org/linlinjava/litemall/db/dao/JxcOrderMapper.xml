@@ -9,6 +9,7 @@
         <result column="request_hash" property="requestHash"/>
         <result column="order_id" property="orderId"/>
         <result column="order_sn" property="orderSn"/>
+        <result column="store_code" property="storeCode"/>
         <result column="add_time" property="addTime"/>
     </resultMap>
 
@@ -27,11 +28,12 @@
         <result column="goods_sn" property="goodsSn"/>
         <result column="pic_url" property="picUrl"/>
         <result column="is_on_sale" property="isOnSale"/>
+        <result column="cut_enabled" property="cutEnabled"/>
         <result column="deleted" property="deleted"/>
     </resultMap>
 
     <select id="lockGoodsForSale" resultMap="GoodsSaleRowMap">
-        select id, name, goods_sn, pic_url, is_on_sale, deleted
+        select id, name, goods_sn, pic_url, is_on_sale, cut_enabled, deleted
         from litemall_goods
         where id = #{goodsId}
         for update
@@ -55,14 +57,14 @@
     </select>
 
     <select id="selectSubmit" resultMap="SubmitRowMap">
-        select id, user_id, submit_key, request_hash, order_id, order_sn, mode, add_time
+        select id, user_id, submit_key, request_hash, order_id, order_sn, mode, store_code, add_time
         from jxc_order_submit
         where user_id = #{userId} and submit_key = #{submitKey}
     </select>
 
     <!-- 当前读：唯一键冲突后回查认领方已提交的行，绕开本事务的一致性读快照 -->
     <select id="selectSubmitForUpdate" resultMap="SubmitRowMap">
-        select id, user_id, submit_key, request_hash, order_id, order_sn, mode, add_time
+        select id, user_id, submit_key, request_hash, order_id, order_sn, mode, store_code, add_time
         from jxc_order_submit
         where user_id = #{userId} and submit_key = #{submitKey}
         for update
@@ -70,15 +72,15 @@
 
     <insert id="insertSubmit" parameterType="org.linlinjava.litemall.db.domain.JxcOrderSubmitRow"
             useGeneratedKeys="true" keyProperty="id">
-        insert into jxc_order_submit (user_id, submit_key, request_hash, order_id, order_sn, mode, add_time)
+        insert into jxc_order_submit (user_id, submit_key, request_hash, order_id, order_sn, mode, store_code, add_time)
         values (#{userId}, #{submitKey}, #{requestHash}, #{orderId}, #{orderSn},
                 <choose><when test="mode != null">#{mode}</when><otherwise>'PICKUP'</otherwise></choose>,
-                #{addTime})
+                coalesce(#{storeCode}, 'zhengyuan'), #{addTime})
     </insert>
 
     <!-- O4：按订单读回下单模式（接单时决定履约形态） -->
     <select id="selectSubmitByOrderId" resultMap="SubmitRowMap">
-        select id, user_id, submit_key, request_hash, order_id, order_sn, mode, add_time
+        select id, user_id, submit_key, request_hash, order_id, order_sn, mode, store_code, add_time
         from jxc_order_submit
         where order_id = #{orderId}
         order by id limit 1
@@ -214,6 +216,20 @@
     <select id="selectSubmittedMode" resultType="java.lang.String">
         select mode from jxc_order_submit where order_id = #{orderId} order by id desc limit 1
     </select>
+
+    <select id="findPaidForCompletion" resultType="java.lang.Integer">
+        select o.id from litemall_order o
+        where o.deleted = 0 and o.order_status = 201 and o.pay_time &lt;= #{cutoff}
+          and exists (select 1 from jxc_order_submit s where s.order_id = o.id and s.mode in ('pickup','delivery'))
+        order by o.pay_time, o.id
+        limit 100
+    </select>
+
+    <update id="markPaidAutoCompleted">
+        update litemall_order
+        set order_status = 402, confirm_time = #{now}, update_time = #{now}
+        where id = #{orderId} and deleted = 0 and order_status = 201 and pay_time &lt;= #{cutoff}
+    </update>
 
     <select id="selectMemberDiscount" resultType="java.math.BigDecimal">
         select member_discount from litemall_order where id = #{orderId}

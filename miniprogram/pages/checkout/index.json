@@ -1,5 +1,11 @@
 {
   "navigationBarTitleText": "确认订单",
   "navigationBarBackgroundColor": "#F2F2F7",
-  "backgroundColor": "#F2F2F7"
+  "backgroundColor": "#F2F2F7",
+  "usingComponents": {
+    "van-icon": "@vant/weapp/icon/index",
+    "van-popup": "@vant/weapp/popup/index",
+    "jxc-titlebar": "/components/jxc-titlebar/index"
+  },
+  "navigationStyle": "custom"
 }

@@ -19,17 +19,52 @@ import java.time.format.DateTimeParseException;
  *     open-time: "09:30"
  *     close-time: "18:00"
  *     freight: 6.80
- *     pay-minutes: 15
+ *     pay-minutes: 5
  * </pre>
  */
 @Component
 public class JxcShopPolicy {
 
     private static final String SETTINGS_KEY = "jxc_shop_operating";
+    private static final String DELIVERY_KEY = "jxc_shop_delivery";
+    private static final String AUTO_COMPLETE_KEY = "jxc_shop_auto_complete_minutes";
+    private static final Delivery DEFAULT_DELIVERY = new Delivery(20_000, 2_000, 800, 100);
     @org.springframework.beans.factory.annotation.Autowired
     private org.linlinjava.litemall.db.service.LitemallSystemConfigService config;
 
     public record Operating(LocalTime openTime, LocalTime closeTime, boolean paused, int payMinutes) {}
+
+    public record Delivery(int radiusMeters, int includedMeters, int baseFeeFen, int perKmFen) {}
+
+    public Delivery delivery() {
+        String saved = config.queryValue(DELIVERY_KEY);
+        if (saved == null) return DEFAULT_DELIVERY;
+        String[] values = saved.split(",");
+        return new Delivery(Integer.parseInt(values[0]), Integer.parseInt(values[1]),
+                Integer.parseInt(values[2]), Integer.parseInt(values[3]));
+    }
+
+    public synchronized void saveDelivery(Delivery settings) {
+        saveSetting(DELIVERY_KEY, settings.radiusMeters() + "," + settings.includedMeters() + ","
+                + settings.baseFeeFen() + "," + settings.perKmFen());
+    }
+
+    public int autoCompleteMinutes() {
+        String saved = config.queryValue(AUTO_COMPLETE_KEY);
+        return saved == null ? 24 * 60 : Integer.parseInt(saved);
+    }
+
+    public synchronized void saveAutoCompleteMinutes(int minutes) {
+        saveSetting(AUTO_COMPLETE_KEY, Integer.toString(minutes));
+    }
+
+    private void saveSetting(String key, String value) {
+        if (config.queryValue(key) == null) {
+            config.addConfig(key, value);
+        } else {
+            config.updateConfig(java.util.Map.of(key, value));
+        }
+    }
 
     public record RefundWindows(int pickupMinutes, int deliveryMinutes) {}
 
@@ -79,7 +114,7 @@ public class JxcShopPolicy {
     public JxcShopPolicy(@Value("${jxc.shop.open-time:09:30}") String openTime,
                          @Value("${jxc.shop.close-time:18:00}") String closeTime,
                          @Value("${jxc.shop.freight:6.80}") BigDecimal freight,
-                         @Value("${jxc.shop.pay-minutes:15}") int payMinutes) {
+                         @Value("${jxc.shop.pay-minutes:5}") int payMinutes) {
         this.openTime = parseTime(openTime);
         this.closeTime = parseTime(closeTime);
         this.freight = freight == null ? BigDecimal.ZERO : freight;

@@ -37,6 +37,7 @@ function createWx() {
     hideLoading: () => {},
     previewImage: (options) => log.preview.push(options),
     navigateTo: (options) => log.navigate.push(options),
+    redirectTo: (options) => log.navigate.push(options),
     switchTab: (options) => log.switchTab.push(options),
     openLocation: (options) => log.location.push(options),
     chooseLocation: (options) => log.choose.push(options),
@@ -73,6 +74,11 @@ function createMenu(options, route = 'menu') {
         return { localizePreviewMedia: opts.localize || ((value) => Promise.resolve(value)) }
       }
       if (name.indexOf('jxc-api') >= 0) return api
+      if (name.includes('jxc-stores')) {
+        const stores = require('../../utils/jxc-stores')
+        return opts.shop ? { ...stores, getStore: () => ({ code: stores.DEFAULT_STORE, delivery: true, ...opts.shop }) } : stores
+      }
+      if (name.indexOf('jxc-cart-options') >= 0) return require('../../utils/jxc-cart-options')
       return { shop: opts.shop || { name: '津乡厨熟食·熏肉铺子', address: '宝坻区政远路菜市场' } }
     },
     Page: (value) => { page = value },
@@ -82,7 +88,7 @@ function createMenu(options, route = 'menu') {
   page.setData = (patch) => {
     Object.keys(patch || {}).forEach((key) => assignPath(page.data, key, patch[key]))
   }
-  return { page, storage, log, requests }
+  return { page, wx, storage, log, api, requests }
 }
 
 const settle = () => new Promise(setImmediate)

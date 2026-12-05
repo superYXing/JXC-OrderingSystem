@@ -205,12 +205,16 @@ public class LitemallOrderService {
 
 
     public Map<String, Object> queryVoSelective(String nickname, String consignee, String orderSn, LocalDateTime start, LocalDateTime end, List<Short> orderStatusArray, Integer page, Integer limit, String sort, String order) {
+        return queryVoSelective(nickname, consignee, orderSn, start, end, orderStatusArray, page, limit, sort, order, false);
+    }
+
+    public Map<String, Object> queryVoSelective(String nickname, String consignee, String orderSn, LocalDateTime start, LocalDateTime end, List<Short> orderStatusArray, Integer page, Integer limit, String sort, String order, boolean refundReviewPending) {
         boolean sortById = "id".equalsIgnoreCase(sort);
         boolean ascending = "asc".equalsIgnoreCase(order);
         PageHelper.startPage(page, limit);
         Page<Integer> ids = (Page<Integer>) orderMapper.getOrderIds(
                 literalLike(nickname), literalLike(consignee), orderSn, start, end, orderStatusArray,
-                sortById, ascending);
+                refundReviewPending, sortById, ascending);
         List<OrderVo> orders = ids.isEmpty() ? Collections.emptyList()
                 : orderMapper.getOrderList(ids, sortById, ascending);
 
@@ -221,6 +225,10 @@ public class LitemallOrderService {
         data.put("limit", ids.getPageSize());
         data.put("pages", ids.getPages());
         return data;
+    }
+
+    public Map<String, Long> workQueueCounts(LocalDateTime start, LocalDateTime end) {
+        return orderMapper.workQueueCounts(start, end);
     }
 
     private static String literalLike(String value) {

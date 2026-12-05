@@ -10,6 +10,7 @@ public class JxcDeliveryQuote {
     private String addressFingerprint;
     private String cartFingerprint;
     private Integer amountFen;
+    private Integer distanceMeters;
     private String provider;
     private String environment;
     private String status;
@@ -30,6 +31,8 @@ public class JxcDeliveryQuote {
     public void setCartFingerprint(String cartFingerprint) { this.cartFingerprint = cartFingerprint; }
     public Integer getAmountFen() { return amountFen; }
     public void setAmountFen(Integer amountFen) { this.amountFen = amountFen; }
+    public Integer getDistanceMeters() { return distanceMeters; }
+    public void setDistanceMeters(Integer distanceMeters) { this.distanceMeters = distanceMeters; }
     public String getProvider() { return provider; }
     public void setProvider(String provider) { this.provider = provider; }
     public String getEnvironment() { return environment; }

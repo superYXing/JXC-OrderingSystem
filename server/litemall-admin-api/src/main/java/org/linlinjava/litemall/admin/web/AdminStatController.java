@@ -15,6 +15,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.Map;
+import java.time.LocalDate;
+import java.time.ZoneId;
 
 @RestController
 @RequestMapping("/admin/stat")
@@ -48,6 +50,15 @@ public class AdminStatController {
         statVo.setRows(rows);
 
         return ResponseUtil.ok(statVo);
+    }
+
+    @RequiresPermissions("admin:stat:order")
+    @GetMapping("/dashboard")
+    public Object dashboard() {
+        LocalDate today = LocalDate.now(ZoneId.of("Asia/Shanghai"));
+        LocalDate firstDay = today.minusDays(6);
+        return ResponseUtil.ok(Map.of("today", today.toString(), "firstDay", firstDay.toString(),
+                "days", statService.paidOrdersByDay(firstDay, today)));
     }
 
     @RequiresPermissions("admin:stat:goods")

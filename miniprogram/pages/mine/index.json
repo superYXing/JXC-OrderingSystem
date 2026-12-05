@@ -4,10 +4,9 @@
   "navigationBarTextStyle": "black",
   "backgroundColor": "#F7F7F7",
   "usingComponents": {
+    "van-icon": "@vant/weapp/icon/index",
     "van-grid": "@vant/weapp/grid/index",
     "van-grid-item": "@vant/weapp/grid-item/index",
-    "van-field": "@vant/weapp/field/index",
-    "van-popup": "@vant/weapp/popup/index",
     "system-error": "/components/system-error/index"
   }
 }

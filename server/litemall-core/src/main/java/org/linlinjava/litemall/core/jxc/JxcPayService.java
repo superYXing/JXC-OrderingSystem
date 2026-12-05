@@ -23,6 +23,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.OffsetDateTime;
 import java.time.ZoneId;
@@ -74,6 +75,12 @@ public class JxcPayService {
     @Autowired
     private JxcPrintPolicy printPolicy;
     @Autowired
+    private JxcPickupCodeService pickupCodes;
+    @Autowired
+    private JxcFulfillmentService fulfillmentService;
+    @org.springframework.beans.factory.annotation.Value("${jxc.order.revised-flow:false}")
+    private boolean revisedFlow;
+    @Autowired
     private JxcShopPolicy shopPolicy;
     @Autowired
     private LitemallUserService userService;
@@ -84,6 +91,12 @@ public class JxcPayService {
 
     @Value("${jxc.pay.mock-enabled:false}")
     private boolean mockEnabled;
+    @Autowired
+    private org.springframework.core.env.Environment environment;
+
+    private boolean mockAllowed() {
+        return mockEnabled && !environment.matchesProfiles("cloud | prod | production");
+    }
 
     private Clock clock = Clock.system(ZoneId.of("Asia/Shanghai"));
 
@@ -113,7 +126,7 @@ public class JxcPayService {
                 return ResponseUtil.fail(e.getErrno(), e.getMessage());
             }
         }
-        if (!mockEnabled) {
+        if (!mockAllowed()) {
             return JxcOrderCode.mockPayDisabled();
         }
         LitemallOrder order = orderService.findById(orderId);
@@ -217,6 +230,9 @@ public class JxcPayService {
         if (!"SUCCESS".equals(payment.getStatus())) {
             try {
                 WxPayGateway.Payment result = gateway.queryPayment(paySn);
+                if (!gateway.owns(result) || !paySn.equals(result.tradeNo())) {
+                    return JxcOrderCode.stateNotAllowed("支付结果待确认，请刷新订单");
+                }
                 if ("SUCCESS".equals(result.status())) {
                     acceptWechatReceipt(result);
                     payment = paymentMapper.selectByPaySn(paySn);
@@ -259,7 +275,7 @@ public class JxcPayService {
             }
             paymentMapper.markWechatSuccess(payment.getId(), receipt.transactionId(), paidAt);
             if ("WAIT_PAY".equals(payment.getStatus()) && orderMapper.markPaid(payment.getOrderId(), paidAt, paidAt) == 1) {
-                saveRefundWindow(payment.getOrderId(), paidAt);
+                if (!revisedFlow) saveRefundWindow(payment.getOrderId(), paidAt);
                 schedulePayPrint(payment.getOrderId(), paidAt);
             } else {
                 closeOne(payment.getOrderId(), LocalDateTime.now(clock));
@@ -288,7 +304,7 @@ public class JxcPayService {
         if (userId == null) {
             return ResponseUtil.unlogin();
         }
-        if (!mockEnabled) {
+        if (!mockAllowed()) {
             return JxcOrderCode.mockPayDisabled();
         }
         JxcPayment existing = paymentMapper.selectWaitPayByOrder(topup.getOrderId());
@@ -329,7 +345,7 @@ public class JxcPayService {
         if (userId == null) {
             return ResponseUtil.unlogin();
         }
-        if (!mockEnabled) {
+        if (!mockAllowed()) {
             return JxcOrderCode.mockPayDisabled();
         }
         if (paySn == null || paySn.trim().isEmpty()) {
@@ -386,7 +402,7 @@ public class JxcPayService {
         payment.setStatus("SUCCESS");
         payment.setPaidFen(payment.getAmountFen());
         payment.setConfirmedAt(now);
-        saveRefundWindow(payment.getOrderId(), now);
+        if (!revisedFlow) saveRefundWindow(payment.getOrderId(), now);
         schedulePayPrint(payment.getOrderId(), now);
         logger.info("模拟支付确认成功 orderId=" + payment.getOrderId());
         return ResponseUtil.ok(paidData(payment));
@@ -394,7 +410,19 @@ public class JxcPayService {
 
     private void schedulePayPrint(Integer orderId, LocalDateTime now) {
         // O5 打印策略=PAY：付款成功即登记初始打印任务（业务键唯一，幂等）
+        String mode = orderMapper.selectSubmittedMode(orderId);
+        if (revisedFlow && "pickup".equalsIgnoreCase(mode)) {
+            fulfillmentService.preparePaidPickup(orderId, now);
+            return;
+        }
         if (printPolicy.isTriggerPay()) {
+            if (!"delivery".equalsIgnoreCase(mode)) {
+                LocalDate issueDate = LocalDate.now(clock.withZone(JxcPickupCodeService.STORE_ZONE));
+                if (pickupCodes.allocate(orderId, issueDate) == null) {
+                    logger.warn("今日取餐码已用完，暂停此单的付款后打印 orderId={}", orderId);
+                    return;
+                }
+            }
             JxcOutboxTask task = new JxcOutboxTask();
             task.setBusinessKey("ORDER:" + orderId + ":PRINT:INITIAL");
             task.setTaskType("PRINT:INITIAL");

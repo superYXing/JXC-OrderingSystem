@@ -18,7 +18,7 @@ public class AdminWebSessionManager extends DefaultWebSessionManager {
     public AdminWebSessionManager() {
         super();
         setGlobalSessionTimeout(MILLIS_PER_HOUR * 6);
-//        setSessionIdCookieEnabled(false);
+        setSessionIdCookieEnabled(false);
         setSessionIdUrlRewritingEnabled(false);
     }
 
@@ -32,8 +32,7 @@ public class AdminWebSessionManager extends DefaultWebSessionManager {
             // 参考 https://blog.csdn.net/narutots/article/details/120363843
             request.setAttribute(ShiroHttpServletRequest.SESSION_ID_URL_REWRITING_ENABLED, this.isSessionIdUrlRewritingEnabled());
             return id;
-        } else {
-            return super.getSessionId(request, response);
         }
+        return null;
     }
 }

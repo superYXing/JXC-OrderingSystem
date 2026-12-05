@@ -71,6 +71,8 @@ public class JxcO4CancelRefundIntegrationTest {
     @Autowired
     private org.linlinjava.litemall.core.jxc.print.JxcReceiptRenderer receiptRenderer;
     @Autowired
+    private org.linlinjava.litemall.wx.service.WxOrderService customerOrders;
+    @Autowired
     private JxcShopPolicy shopPolicy;
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -353,6 +355,37 @@ public class JxcO4CancelRefundIntegrationTest {
         assertEquals(402, statusOf(orderId));
         assertEquals(9022, errno(asMap(cancelService.adminRefund(orderId, true, 100, false,
                 "admin:owner", "req-o8-late-refund", "已完成"))));
+    }
+
+    @Test
+    public void convertingReadyDeliveryAllocatesOnePickupCodeAndRefundsFreightOnce() {
+        int orderId = submitDeliveryAndPay("convert-pickup", addCartFor(userA, 1));
+        var accepted = ok(fulfillmentService.accept(orderId, "admin:shop", "convert-accept"));
+        assertEquals(null, accepted.get("pickupCode"));
+        ok(fulfillmentService.ready(orderId, 0, "admin:shop", "convert-ready"));
+        var task = new org.linlinjava.litemall.db.domain.JxcOutboxTask();
+        task.setOrderId(orderId);
+        task.setTaskType("PRINT:REPRINT");
+        assertTrue(!receiptRenderer.render(task).contains("取餐码"));
+
+        ok(cancelService.convertPickup(orderId, "admin:shop", "convert", "customer-agreed"));
+        var pickup = fulfillmentService.findByOrderId(orderId);
+        assertEquals("READY", pickup.getState());
+        assertEquals("PICKUP", pickup.getMode());
+        assertEquals(2, pickup.getVersion());
+        String code = pickup.getPickupCode();
+        assertTrue(code.matches("03[0-9]{4}"));
+        assertTrue(receiptRenderer.render(task).matches("(?s).*取餐码\s*\n\s*" + code + ".*"));
+        Map<String, Object> detail = asMap(ok(customerOrders.detail(userA, orderId)).get("orderInfo"));
+        assertEquals(code, detail.get("pickupCode"));
+        assertEquals(true, detail.get("showPickupCode"));
+        assertEquals(true, detail.get("canConfirmPickup"));
+
+        ok(cancelService.convertPickup(orderId, "admin:shop", "convert", "customer-agreed"));
+        assertEquals(code, fulfillmentService.findByOrderId(orderId).getPickupCode());
+        assertEquals(1, jdbcTemplate.queryForObject(
+                "select count(*) from jxc_refund_record where order_id = ? and purpose = 'FREIGHT_DIFFERENCE'",
+                Integer.class, orderId));
     }
 
     @Test

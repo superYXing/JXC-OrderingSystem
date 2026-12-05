@@ -19,6 +19,9 @@
 .page button.secondary { margin-top: 12rpx; background: transparent; }
 .page button[disabled] { opacity: 0.5; }
 .bottom-bar { position: fixed; bottom: 0; left: 0; right: 0; padding: 16rpx 32rpx calc(16rpx + env(safe-area-inset-bottom)); background: #fff; border-top: 1px solid #e5e5ea; }
+.bottom-bar { display: flex; gap: 18rpx; }
+.bottom-bar button { flex: 1; min-width: 0; margin: 0; }
+.bottom-bar button.secondary { margin: 0; border: 1rpx solid #d1d1d6; }
 .page.has-bottom-bar { padding-bottom: calc(148rpx + env(safe-area-inset-bottom)); }
 .state { text-align: center; padding: 88rpx 16rpx; color: #636366; }
 .section-title { margin: 8rpx 16rpx 12rpx; }
@@ -41,3 +44,48 @@
 .sheet-title { font-weight: 600; margin-bottom: 16rpx; }
 .candidate-list { height: 44vh; }
 .candidate { padding: 20rpx 0; border-bottom: 1px solid #e5e5ea; overflow-wrap: anywhere; }
+
+.fuwang.page { background: #fbf4e8; color: #302217; }
+.fuwang .card, .fuwang .bottom-bar, .fuwang .sheet { background: #fffcf6; }
+.fuwang .card { border: 1rpx solid #e3caa4; }
+.fuwang .section-title, .fuwang .card-actions, .fuwang .choose-location { color: #803022; }
+.fuwang.page button.primary:not([disabled]) { background: #a52217; color: #fff8e7; }
+.fuwang.page button.secondary, .fuwang .form-group button { background: #faead3; color: #803022; }
+.fuwang .default-label { background: #faead3; color: #803022; }
+
+.address-storefront { display: block; width: 750rpx; margin: -28rpx -32rpx 28rpx; }
+.fuwang .card { border-radius: 17rpx; }
+.fuwang .form .field-label { color: #362419; font-weight: 650; }
+.fuwang .form .field + .field, .fuwang .form picker, .fuwang .detail-field { border-color: #eadbc1; }
+.fuwang .paste-group { display: flex; align-items: center; gap: 12rpx; padding: 12rpx 18rpx; }
+.fuwang .paste-area { flex: 1; min-width: 0; min-height: 62rpx; padding-top: 10rpx; }
+.fuwang .paste-group button { flex: none; margin: 0; padding: 9rpx 15rpx; border: 1rpx solid #c39459; }
+.fuwang .address-form-actions { display: flex; flex-direction: row-reverse; gap: 16rpx; }
+.fuwang .address-form-actions button { flex: 1; min-width: 0; margin: 0; }
+.fuwang.page button.secondary { background: #fffbf4; border: 1rpx solid #ba955e; }
+.fuwang .bottom-bar { flex-direction: row-reverse; border-color: #e7d5b9; }
+.fuwang .card-actions button { background: transparent; color: #6a472c; }
+.fuwang .default-label { background: #a52217; color: #fff7e6; }
+
+.fuwang .details { padding-right: 14rpx; color: #332318; font-size: 26rpx; }
+.fuwang .card:not(.form-group) { box-sizing: border-box; min-height: 181rpx; }
+.fuwang .contact .name { font-size: 29rpx; font-weight: 750; }
+.fuwang .address-pin { color: #725231; font-size: 31rpx; }
+.fuwang.page .address-edit { min-height: 52rpx; margin: 0 0 0 auto; padding: 8rpx 2rpx 8rpx 15rpx; background: transparent; color: #42271c; font-size: 24rpx; }
+.fuwang .form-group { border: 0; background: transparent; padding: 0; }
+.fuwang .paste-group, .fuwang .choose-location { border: 1rpx solid #ddc9a6; border-radius: 13rpx; background: #fffbf3; }
+.fuwang .choose-location { padding: 12rpx 18rpx; }
+.fuwang .field, .fuwang .field + .field, .fuwang .detail-field, .fuwang .form picker { border: 0; }
+.fuwang .form .field input, .fuwang .form .field textarea, .fuwang .form .field-value { box-sizing: border-box; padding: 9rpx 13rpx; border: 1rpx solid #e0cfac; border-radius: 12rpx; line-height: 1.45; background: #fffbf3; }
+.fuwang .field input { min-height: 64rpx; }
+.fuwang .detail-field textarea { min-height: 124rpx; }
+.fuwang .form { padding-bottom: calc(116rpx + env(safe-area-inset-bottom)); }
+.fuwang .address-form-actions { position: fixed; left: 0; right: 0; bottom: 0; z-index: 2; padding: 14rpx 28rpx calc(12rpx + env(safe-area-inset-bottom)); background: #fffbf3; border-top: 1rpx solid #eee0c9; }
+.fuwang .address-form-actions .primary, .fuwang .bottom-bar .primary { min-height: 78rpx; }
+.fuwang.page .address-delete { padding-left: 0; margin: 0; background: transparent; color: #9f2118; }
+
+.choose-location-title { display: flex; align-items: center; gap: 12rpx; }
+.fuwang .details { display: flex; align-items: flex-start; gap: 9rpx; }
+.fuwang .details text { flex: 1; }
+.address-indicator { flex: none; width: 32rpx; height: 32rpx; box-sizing: border-box; margin: 3rpx 0 0 16rpx; border: 1rpx solid #bea781; border-radius: 50%; }
+.address-indicator.default { border-color: #a42216; background: #a42216; box-shadow: inset 0 0 0 5rpx #fffaf0; }

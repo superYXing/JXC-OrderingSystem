@@ -1,7 +1,6 @@
 package org.linlinjava.litemall.wx;
 
 import org.junit.jupiter.api.Test;
-import org.linlinjava.litemall.core.jxc.MemberActivationCommand;
 import org.linlinjava.litemall.wx.annotation.LoginUser;
 import org.linlinjava.litemall.wx.web.WxMemberController;
 
@@ -9,7 +8,6 @@ import java.lang.reflect.Method;
 import java.lang.reflect.Parameter;
 import java.util.Arrays;
 
-import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 /**
@@ -20,28 +18,14 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 public class JxcMemberApiContractTest {
 
     @Test
-    public void activationBodyHasNoUserIdOrClientFlags() {
-        assertFalse(Arrays.stream(MemberActivationCommand.class.getDeclaredFields())
-                        .anyMatch(f -> f.getName().equalsIgnoreCase("userId")),
-                "激活请求体不能包含 userId");
-        assertFalse(Arrays.stream(MemberActivationCommand.class.getDeclaredFields())
-                        .anyMatch(f -> {
-                            String name = f.getName().toLowerCase();
-                            return name.contains("ismember") || name.contains("userlevel") || name.contains("discount");
-                        }),
-                "激活请求体不能包含会员标志或折扣字段");
-    }
-
-    @Test
-    public void controllerParametersComeFromTokenOrActivationCommandOnly() {
+    public void controllerParametersComeFromTokenOnly() {
         Method[] methods = WxMemberController.class.getDeclaredMethods();
         assertTrue(methods.length >= 2, "至少应有 profile 与 activate 两个接口");
         for (Method method : methods) {
             for (Parameter parameter : method.getParameters()) {
                 boolean fromToken = parameter.isAnnotationPresent(LoginUser.class);
-                boolean isBody = parameter.getType().equals(MemberActivationCommand.class);
-                assertTrue(fromToken || isBody,
-                        "参数只能来自登录态或激活命令：" + method.getName() + "#" + parameter.getName());
+                assertTrue(fromToken,
+                        "参数只能来自登录态：" + method.getName() + "#" + parameter.getName());
             }
         }
     }

@@ -116,7 +116,7 @@ public class WxGoodsController {
 			List<LitemallGoodsProduct> products = productService.queryByGid(id);
 			List<PricedProduct> priced = new ArrayList<>(products.size());
 			for (LitemallGoodsProduct product : products) {
-				priced.add(pricingService.priceProduct(product, profile));
+				priced.add(pricingService.priceProduct(product, info == null ? null : info.getGoodsSn(), profile));
 			}
 			return priced;
 		};

@@ -3,6 +3,7 @@
     "pages/home/index",
     "pages/menu/index",
     "pages/orders/index",
+    "pages/order-detail/index",
     "pages/mine/index",
     "pages/product/index",
     "pages/checkout/index",
@@ -19,11 +20,13 @@
   ],
   "permission": {
     "scope.userLocation": {
-      "desc": "用于在地图上选择收货地址的位置"
+      "desc": "用于判断跑腿配送范围及在地图上选择收货地址"
     }
   },
   "requiredPrivateInfos": [
-    "chooseLocation"
+    "getLocation",
+    "chooseLocation",
+    "chooseAddress"
   ],
   "window": {
     "backgroundTextStyle": "dark",

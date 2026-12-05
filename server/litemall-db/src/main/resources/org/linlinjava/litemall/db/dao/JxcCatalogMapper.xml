@@ -71,7 +71,9 @@
   <select id="countActiveGoodsByCategory" resultType="int">
     select count(*)
     from litemall_goods
-    where deleted = 0 and category_id = #{categoryId}
+    where deleted = 0 and (category_id = #{categoryId} or exists (
+      select 1 from jxc_goods_category gc where gc.goods_id = litemall_goods.id and gc.category_id = #{categoryId}
+    ))
   </select>
 
   <select id="countActiveCategory" resultType="int">
@@ -117,4 +119,28 @@
     where id = #{id} and deleted = 0
   </update>
 
+  <select id="selectGoodsIdsByCategories" resultType="int">
+    select id from litemall_goods where deleted = 0 and category_id in
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+    union
+    select goods_id from jxc_goods_category where category_id in
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </select>
+
+  <select id="selectExtraCategoryIds" resultType="int">
+    select category_id from jxc_goods_category where goods_id = #{goodsId} order by category_id
+  </select>
+
+  <select id="selectExtraCategoriesForGoods" resultType="int">
+    select distinct category_id from jxc_goods_category where goods_id in
+    <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>
+  </select>
+
+  <delete id="deleteExtraCategories">
+    delete from jxc_goods_category where goods_id = #{goodsId}
+  </delete>
+
+  <insert id="insertExtraCategory">
+    insert into jxc_goods_category(goods_id, category_id) values (#{goodsId}, #{categoryId})
+  </insert>
 </mapper>

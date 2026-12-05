@@ -13,13 +13,11 @@ public class CorsConfig {
 
     private CorsConfiguration buildConfig() {
         CorsConfiguration corsConfiguration = new CorsConfiguration();
-        // 1 设置访问源地址：allowCredentials=true 时不能再写 "*"，否则 Spring 直接抛
-        // IllegalArgumentException 并让请求 500（浏览器商家端带 Origin 就会踩到）
-        corsConfiguration.setAllowedOriginPatterns(java.util.List.of("*"));
+        corsConfiguration.addAllowedOrigin("*");
         corsConfiguration.addAllowedHeader("*"); // 2 设置访问源请求头
         corsConfiguration.addAllowedMethod("*"); // 3 设置访问源请求方法
         corsConfiguration.setMaxAge(maxAge);
-        corsConfiguration.setAllowCredentials(true);
+        corsConfiguration.setAllowCredentials(false);
         return corsConfiguration;
     }
 

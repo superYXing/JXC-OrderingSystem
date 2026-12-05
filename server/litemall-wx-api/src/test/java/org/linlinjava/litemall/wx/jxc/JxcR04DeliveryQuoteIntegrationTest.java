@@ -4,6 +4,8 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.linlinjava.litemall.core.jxc.JxcDeliveryQuoteService;
+import org.linlinjava.litemall.core.jxc.JxcBicycleRoute;
+import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.linlinjava.litemall.core.jxc.JxcOrderSubmitService;
 import org.linlinjava.litemall.core.jxc.JxcShopPolicy;
 import org.linlinjava.litemall.wx.Application;
@@ -28,7 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * R04 配送报价与 M4 结算验收（2026-11-03 切片）。
  *
  * 覆盖：无有效报价拒绝建单且零写入副作用（订单/库存/购物车/幂等占位），
- * 文字地址报价与提交、过期/跨用户/地址或购物车变更拒绝、
+ * 地图选址报价与提交、过期/跨用户/地址或购物车变更拒绝、
  * 有效报价提交锁定运费快照并转 USED、原键重放可用。Mock 渠道仅本地启用。
  */
 @SpringBootTest(classes = Application.class, properties = {
@@ -36,6 +38,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
         "spring.datasource.druid.username=litemall",
         "spring.datasource.druid.password=litemall123456",
         "jxc.pay.mock-enabled=true",
+        "jxc.store.haibin-enabled=true",
         "jxc.pay.expiry-worker=false",
         "jxc.delivery.mock-enabled=true",
         "jxc.delivery.mock.behavior=ok",
@@ -56,6 +59,8 @@ public class JxcR04DeliveryQuoteIntegrationTest {
     private JxcShopPolicy shopPolicy;
     @Autowired
     private JxcDeliveryQuoteService quoteService;
+    @MockitoBean
+    private JxcBicycleRoute bicycleRoute;
     @Autowired
     private JxcCheckoutController checkoutController;
     @Autowired
@@ -134,20 +139,30 @@ public class JxcR04DeliveryQuoteIntegrationTest {
         assertEquals(claimsBefore, claimCount(userA), "不应留幂等占位");
     }
 
-    // ------------------------------------------------- 2. 文字地址报价与提交
+    // ------------------------------------------------- 2. 地图选址报价与提交
 
     @Test
-    public void r02_savedTextAddressCanQuoteAndSubmitWithoutCoordinates() {
+    public void r02_selectedLocationCanQuoteAndSubmit() {
         submitService.setClock(fixedClock(BASE));
-        addressA = createAddressFor(userA, false);
         int cartId = addCartFor(userA, 2);
         Map<String, Object> quote = asMap(checkoutController.createQuote(userA,
                 "{\"addressId\":" + addressA + ",\"cartIds\":[" + cartId + "]}"));
-        assertEquals(0, errno(quote), "已保存的文字地址可询价");
+        assertEquals(0, errno(quote), "已选地图位置的地址可询价");
         String quoteId = (String) asMap(quote.get("data")).get("quoteId");
         Map<String, Object> resp = asMap(submitService.submit(userA,
                 deliveryBody("k-" + RUN_ID + "-r02", cartId, quoteId)));
-        assertEquals(0, errno(resp), "有效报价可用于提交无坐标地址的订单");
+        assertEquals(0, errno(resp), "有效报价可用于提交有地图位置的订单");
+    }
+
+    @Test
+    public void quoteFromOneStoreCannotBeUsedToSubmitAtTheOtherStore() {
+        submitService.setClock(fixedClock(BASE));
+        int cartId = addCartFor(userA, 2);
+        String quoteId = insertQuote(userA, addressA, cartId, 500, "VALID", BASE.plusMinutes(10));
+        String main = deliveryBody("k-" + RUN_ID + "-wrong-store", cartId, quoteId);
+        String branch = "{\"storeCode\":\"haibin\"," + main.substring(1);
+        assertEquals(9032, errno(asMap(submitService.submit(userA, branch))));
+        assertEquals(0, errno(asMap(submitService.submit(userA, main))));
     }
 
     // ------------------------------------------------- 3. 报价创建 → 提交锁运费 → USED → 原键重放

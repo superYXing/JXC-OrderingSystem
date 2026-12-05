@@ -3,12 +3,12 @@
 <mapper namespace="org.linlinjava.litemall.db.dao.JxcDeliveryQuoteMapper">
 
     <sql id="allColumns">
-        id, user_id, address_id, address_fingerprint, cart_fingerprint, amount_fen,
+        id, user_id, address_id, address_fingerprint, cart_fingerprint, amount_fen, distance_meters,
         provider, environment, status, request_id, expires_at, created_at, updated_at
     </sql>
 
     <sql id="allValues">
-        #{id}, #{userId}, #{addressId}, #{addressFingerprint}, #{cartFingerprint}, #{amountFen},
+        #{id}, #{userId}, #{addressId}, #{addressFingerprint}, #{cartFingerprint}, #{amountFen}, #{distanceMeters,jdbcType=INTEGER},
         #{provider}, #{environment}, #{status}, #{requestId}, #{expiresAt}, #{createdAt}, #{updatedAt}
     </sql>
 
@@ -19,6 +19,7 @@
         <result column="address_fingerprint" property="addressFingerprint"/>
         <result column="cart_fingerprint" property="cartFingerprint"/>
         <result column="amount_fen" property="amountFen"/>
+        <result column="distance_meters" property="distanceMeters"/>
         <result column="provider" property="provider"/>
         <result column="environment" property="environment"/>
         <result column="status" property="status"/>

@@ -2,6 +2,7 @@ package org.linlinjava.litemall.db.service;
 
 import com.github.pagehelper.PageHelper;
 import org.linlinjava.litemall.db.dao.LitemallGoodsMapper;
+import org.linlinjava.litemall.db.dao.JxcCatalogMapper;
 import org.linlinjava.litemall.db.domain.LitemallGoods;
 import org.linlinjava.litemall.db.domain.LitemallGoods.Column;
 import org.linlinjava.litemall.db.domain.LitemallGoodsExample;
@@ -17,9 +18,16 @@ import java.util.List;
 @Service
 public class LitemallGoodsService {
     // unit：小程序列表要显示「/个」「/碗」这类后缀，精简列里原本没有，补上
-    Column[] columns = new Column[]{Column.id, Column.name, Column.brief, Column.picUrl, Column.isHot, Column.isNew, Column.counterPrice, Column.retailPrice, Column.unit};
+    Column[] columns = new Column[]{Column.id, Column.goodsSn, Column.cutEnabled, Column.name, Column.brief, Column.picUrl, Column.isHot, Column.isNew, Column.counterPrice, Column.retailPrice, Column.unit};
     @Resource
     private LitemallGoodsMapper goodsMapper;
+    @Resource
+    private JxcCatalogMapper catalogMapper;
+
+    private List<Integer> categoryGoodsIds(List<Integer> categoryIds) {
+        var ids = categoryIds.isEmpty() ? List.<Integer>of() : catalogMapper.selectGoodsIdsByCategories(categoryIds);
+        return ids.isEmpty() ? List.of(-1) : ids;
+    }
 
     /**
      * 获取热卖商品
@@ -63,7 +71,7 @@ public class LitemallGoodsService {
      */
     public List<LitemallGoods> queryByCategory(List<Integer> catList, int offset, int limit) {
         LitemallGoodsExample example = new LitemallGoodsExample();
-        example.or().andCategoryIdIn(catList).andIsOnSaleEqualTo(true).andDeletedEqualTo(false);
+        example.or().andIdIn(categoryGoodsIds(catList)).andIsOnSaleEqualTo(true).andDeletedEqualTo(false);
         example.setOrderByClause("add_time  desc");
         PageHelper.startPage(offset, limit);
 
@@ -81,7 +89,7 @@ public class LitemallGoodsService {
      */
     public List<LitemallGoods> queryByCategory(Integer catId, int offset, int limit) {
         LitemallGoodsExample example = new LitemallGoodsExample();
-        example.or().andCategoryIdEqualTo(catId).andIsOnSaleEqualTo(true).andDeletedEqualTo(false);
+        example.or().andIdIn(categoryGoodsIds(List.of(catId))).andIsOnSaleEqualTo(true).andDeletedEqualTo(false);
         example.setOrderByClause("add_time desc");
         PageHelper.startPage(offset, limit);
 
@@ -95,8 +103,9 @@ public class LitemallGoodsService {
         LitemallGoodsExample.Criteria criteria2 = example.or();
 
         if (!StringUtils.isEmpty(catId) && catId != 0) {
-            criteria1.andCategoryIdEqualTo(catId);
-            criteria2.andCategoryIdEqualTo(catId);
+            var ids = categoryGoodsIds(List.of(catId));
+            criteria1.andIdIn(ids);
+            criteria2.andIdIn(ids);
         }
         if (!StringUtils.isEmpty(brandId)) {
             criteria1.andBrandIdEqualTo(brandId);
@@ -129,8 +138,16 @@ public class LitemallGoodsService {
     }
 
     public List<LitemallGoods> querySelective(Integer goodsId, String goodsSn, String name, Integer page, Integer size, String sort, String order) {
+        return queryAdmin(goodsId, goodsSn, name, null, page, size, sort, order);
+    }
+
+    public List<LitemallGoods> queryAdmin(Integer goodsId, String goodsSn, String name, Integer categoryId,
+                                         Integer page, Integer size, String sort, String order) {
         LitemallGoodsExample example = new LitemallGoodsExample();
         LitemallGoodsExample.Criteria criteria = example.createCriteria();
+        if (categoryId != null && categoryId > 0) {
+            criteria.andIdIn(categoryGoodsIds(List.of(categoryId)));
+        }
 
         if (goodsId != null) {
             criteria.andIdEqualTo(goodsId);
@@ -239,12 +256,15 @@ public class LitemallGoodsService {
         criteria1.andDeletedEqualTo(false);
         criteria2.andDeletedEqualTo(false);
 
-        List<LitemallGoods> goodsList = goodsMapper.selectByExampleSelective(example, Column.categoryId);
-        List<Integer> cats = new ArrayList<Integer>();
+        List<LitemallGoods> goodsList = goodsMapper.selectByExampleSelective(example, Column.id, Column.categoryId);
+        if (goodsList.isEmpty()) return List.of();
+
+        var cats = new java.util.LinkedHashSet<Integer>();
         for (LitemallGoods goods : goodsList) {
             cats.add(goods.getCategoryId());
         }
-        return cats;
+        cats.addAll(catalogMapper.selectExtraCategoriesForGoods(goodsList.stream().map(LitemallGoods::getId).toList()));
+        return new ArrayList<>(cats);
     }
 
     /**

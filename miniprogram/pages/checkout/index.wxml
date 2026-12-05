@@ -1,4 +1,7 @@
-<view class="checkout">
+<page-meta page-style="{{fuwang ? 'background: #fbf4e8; color: #302217;' : ''}}" />
+<view class="checkout {{fuwang ? 'fuwang' : ''}}">
+  <jxc-titlebar title="确认订单" style-mode="{{fuwang ? 'brand' : 'classic-cool'}}" fallback="/pages/menu/index" />
+  <view wx:if="{{fuwang}}" class="checkout-title">确认订单</view>
   <scroll-view class="checkout-scroll" scroll-y>
     <view class="checkout-content">
       <view wx:if="{{pending}}" class="group recovery">
@@ -6,30 +9,63 @@
         <view class="caption">恢复原订单结果后即可继续结算。</view>
       </view>
       <block wx:else>
-        <view class="group">
-          <view class="section-title">{{mode === 'delivery' ? '跑腿配送' : '到店自取'}}</view>
-          <view wx:if="{{mode === 'delivery'}}" class="row destination" bindtap="openAddressBook" hover-class="row-pressed">
-            <view class="destination-copy">
-              <view class="destination-name">{{address ? addressText : '选择收货地址'}}</view>
-              <view wx:if="{{address}}" class="caption">{{address.name}}</view>
-            </view>
-            <view class="chevron" />
+        <view class="group destination-group">
+          <view class="fulfillment-modes">
+            <button class="fulfillment-mode {{mode === 'pickup' ? 'is-current' : ''}}"
+              aria-pressed="{{mode === 'pickup'}}" data-mode="pickup" bindtap="onModeChange"
+              disabled="{{submitting || submitted}}">到店自取</button>
+            <button class="fulfillment-mode {{mode === 'delivery' ? 'is-current' : ''}}"
+              aria-pressed="{{mode === 'delivery'}}" data-mode="delivery" bindtap="onModeChange"
+              disabled="{{submitting || submitted}}">跑腿配送</button>
           </view>
-          <view wx:else class="destination pickup">
-            <view class="destination-name">{{shop.name}}</view>
+          <view wx:if="{{mode === 'pickup'}}" class="destination pickup">
+            <view class="destination-name">{{shop.branchName}}</view>
             <view class="caption">{{shop.address}}</view>
+          </view>
+          <view wx:else class="caption">配送门店 · {{shop.branchName}}</view>
+          <view wx:if="{{storeHint}}" class="caption">{{storeHint}}</view>
+          <view wx:if="{{fuwang && mode === 'delivery'}}" class="delivery-title">
+            <view class="section-title"><van-icon name="location-o" />收货地址</view>
+            <button class="text-button address-manage" bindtap="openAddressBook"
+              disabled="{{submitting || submitted}}">{{savedAddresses.length ? '管理地址' : '添加地址'}} <van-icon name="arrow" /></button>
+          </view>
+          <view class="address-row {{mode === 'delivery' ? 'delivery-address' : ''}}">
+            <picker wx:if="{{savedAddresses.length}}" class="address-picker" mode="selector" range="{{savedAddresses}}"
+              range-key="pickerLabel" value="{{addressIndex}}" bindchange="onSavedAddressChange" disabled="{{submitting || submitted}}">
+              <view class="row address-choice" hover-class="row-pressed">
+                <view class="destination-copy">
+                  <view wx:if="{{!fuwang || mode !== 'delivery'}}" class="address-kicker">{{mode === 'delivery' ? '收货地址' : '从地址簿选联系电话'}}</view>
+                  <view class="destination-name">{{mode === 'delivery' ? addressText : address.name}}</view>
+                  <view wx:if="{{mode === 'delivery'}}" class="caption">{{address.name}}</view>
+                </view>
+                <view class="picker-arrow" />
+              </view>
+            </picker>
+            <view wx:elif="{{mode === 'delivery'}}" class="destination-copy caption">请选择收货地址</view>
+            <button wx:if="{{!fuwang || mode !== 'delivery'}}" class="text-button address-manage" bindtap="openAddressBook"
+              disabled="{{submitting || submitted}}">{{savedAddresses.length ? '管理地址' : '添加地址'}}</button>
           </view>
           <view class="row phone-row">
             <label for="checkout-phone">联系电话</label>
-            <input id="checkout-phone" class="checkout-input phone-input" type="number" maxlength="11" confirm-type="done"
-              placeholder="请输入手机号" placeholder-class="placeholder" value="{{phone}}"
-              bindinput="onPhone" disabled="{{submitting || submitted}}" />
+            <view class="checkout-input phone-field">
+              <label for="checkout-phone" class="input-icon">
+                <van-icon name="phone-o" size="25rpx" color="#fff" />
+              </label>
+              <input id="checkout-phone" class="phone-input" type="number" maxlength="11" confirm-type="done"
+                placeholder="请输入手机号" placeholder-class="placeholder" value="{{phone}}"
+                bindinput="onPhone" disabled="{{submitting || submitted}}" />
+            </view>
           </view>
+          <button wx:if="{{!savedAddresses.length}}" class="text-button wechat-phone"
+            open-type="getPhoneNumber" bindgetphonenumber="onWechatPhone"
+            loading="{{authorizingPhone}}" disabled="{{authorizingPhone || submitting || submitted}}">使用微信手机号</button>
         </view>
 
         <view wx:if="{{lines.length}}" class="group">
-          <view class="section-title">商品明细</view>
+          <view class="section-title"><van-icon wx:if="{{fuwang}}" name="photo-o" />商品明细</view>
           <view wx:for="{{lines}}" wx:key="cartId" class="row item">
+            <image wx:if="{{fuwang}}" class="checkout-item-photo" src="{{itemImages[item.cartId] || '/images/goods-placeholder.png'}}"
+              mode="aspectFill" data-id="{{item.cartId}}" binderror="onItemImageError" />
             <view class="item-copy">
               <view class="item-name">{{item.name}}</view>
               <view class="caption">{{item.spec ? item.spec + ' · ' : ''}}¥{{item.price}} × {{item.number}}</view>
@@ -39,30 +75,39 @@
         </view>
 
         <view wx:if="{{lines.length}}" class="group remark">
-          <label class="section-title" for="checkout-message">订单备注 <text class="caption">选填</text></label>
-          <textarea id="checkout-message" class="checkout-input remark-input" value="{{message}}" maxlength="80"
-            auto-height show-confirm-bar="{{false}}" placeholder="请输入备注，例如切片、分开装"
-            placeholder-class="placeholder" bindinput="onMessage" disabled="{{submitting || submitted}}" />
+          <label class="section-title" for="checkout-message"><van-icon wx:if="{{fuwang}}" name="edit" />订单备注 <text wx:if="{{!fuwang}}" class="caption">选填</text></label>
+          <view class="checkout-input remark-field">
+            <label wx:if="{{!fuwang}}" for="checkout-message" class="input-icon">
+              <van-icon name="records" size="25rpx" color="#fff" />
+            </label>
+            <textarea id="checkout-message" class="remark-input" value="{{message}}" maxlength="80"
+              auto-height show-confirm-bar="{{false}}" placeholder="{{fuwang ? '请输入备注（如：口味、分开装等）' : '请输入备注，例如分开装'}}"
+              placeholder-class="placeholder" bindinput="onMessage" disabled="{{submitting || submitted}}" />
+            <text wx:if="{{fuwang}}" class="remark-count">{{message.length}}/80</text>
+          </view>
         </view>
 
         <view wx:if="{{lines.length}}" class="group fees">
-          <view class="section-title">费用明细</view>
+          <view class="section-title"><van-icon wx:if="{{fuwang}}" name="balance-o" />费用明细</view>
           <view class="row fee"><text>商品金额</text><text class="amount">¥{{goodsTotal}}</text></view>
           <block wx:if="{{mode === 'delivery'}}">
             <view class="row fee">
               <text>配送费</text>
               <text class="{{freight ? 'amount' : 'caption'}}">{{freight ? '¥' + freight : (loading ? '计算中' : '待确认')}}</text>
             </view>
-            <view wx:if="{{!address}}" class="caption fee-note">选择收货地址后查看配送费。</view>
-            <view wx:elif="{{quoteHint}}" class="fee-note">
-              <view class="caption">{{quoteHint}}</view>
-              <button class="text-button" bindtap="loadCheckout">重新获取</button>
+            <button wx:if="{{fuwang}}" class="text-button policy-note" bindtap="showDeliveryPricing">查看配送计价规则 ›</button>
+            <view wx:if="{{!address || quoteHint}}" class="fee-note">
+              <view class="caption">{{address ? quoteHint : '选择宝坻城区内的收货地址后计算配送费。'}}</view>
+              <view class="quote-actions">
+                <button wx:if="{{address}}" class="text-button" bindtap="loadCheckout">重新获取</button>
+                <button class="text-button" data-mode="pickup" bindtap="onModeChange">改为到店自取</button>
+              </view>
             </view>
           </block>
         </view>
 
-        <button wx:if="{{mode === 'delivery' && payable}}" class="text-button policy-note"
-          bindtap="showCancellationPolicy">查看配送退款说明 ›</button>
+        <button wx:if="{{!fuwang && mode === 'delivery' && lines.length}}" class="text-button policy-note"
+          bindtap="showDeliveryPricing">查看配送计价规则 ›</button>
 
         <view wx:if="{{error}}" class="group status">
           <view class="caption">{{error}}</view>
@@ -74,11 +119,21 @@
   </scroll-view>
   <view class="checkout-footer">
     <view wx:if="{{!pending}}" class="total">
-      <view class="caption">应付金额</view>
+      <view class="caption">{{fuwang ? '应付' : '应付金额'}}</view>
       <view class="total-amount">{{payable ? '¥' + payable : '—'}}</view>
     </view>
     <button class="submit-button" loading="{{submitting}}"
-      disabled="{{submitting || submitted || (!pending && (loading || error || !payable))}}"
-      bindtap="submit">{{pending ? '恢复订单结果' : (submitted ? '已提交' : '提交订单')}}</button>
+      disabled="{{submitting || (!submitted && !pending && (loading || error || !payable))}}"
+      bindtap="submit">{{pending ? '恢复订单结果' : (submitted ? '前往支付' : '提交订单')}}</button>
   </view>
+  <van-popup show="{{deliveryPricingVisible}}" round custom-class="pricing-popup" bind:close="hideDeliveryPricing">
+    <view class="pricing-title">配送计价规则</view>
+    <view class="pricing-content">
+      <view class="pricing-distance">
+        <text>本单骑行距离：</text><text class="{{bicycleDistance ? 'pricing-distance-value' : ''}}">{{bicycleDistance || '暂未获取'}}</text>
+      </view>
+      <view>运费按门店设置和骑行距离计算。超出起步里程的部分不足 1 公里按 1 公里计，以本单报价为准。</view>
+    </view>
+    <button class="pricing-close" bindtap="hideDeliveryPricing">知道了</button>
+  </van-popup>
 </view>

@@ -17,10 +17,10 @@ public class LitemallCartService {
     @Resource
     private LitemallCartMapper cartMapper;
 
-    public LitemallCart queryExist(Integer goodsId, Integer productId, Integer userId) {
+    public List<LitemallCart> queryBySku(Integer goodsId, Integer productId, Integer userId) {
         LitemallCartExample example = new LitemallCartExample();
         example.or().andGoodsIdEqualTo(goodsId).andProductIdEqualTo(productId).andUserIdEqualTo(userId).andDeletedEqualTo(false);
-        return cartMapper.selectOneByExample(example);
+        return cartMapper.selectByExample(example);
     }
 
     public void add(LitemallCart cart) {
@@ -32,6 +32,13 @@ public class LitemallCartService {
     public int updateById(LitemallCart cart) {
         cart.setUpdateTime(LocalDateTime.now());
         return cartMapper.updateByPrimaryKeySelective(cart);
+    }
+
+    public void updateCachedPrice(Integer id, BigDecimal price) {
+        LitemallCart patch = new LitemallCart();
+        patch.setId(id);
+        patch.setPrice(price);
+        updateById(patch);
     }
 
     public List<LitemallCart> queryByUid(int userId) {
@@ -51,6 +58,12 @@ public class LitemallCartService {
         LitemallCartExample example = new LitemallCartExample();
         example.or().andUserIdEqualTo(userId).andProductIdIn(productIdList);
         return cartMapper.logicalDeleteByExample(example);
+    }
+
+    public void deleteLines(Integer userId, List<Integer> cartIds) {
+        LitemallCartExample example = new LitemallCartExample();
+        example.or().andUserIdEqualTo(userId).andIdIn(cartIds).andDeletedEqualTo(false);
+        cartMapper.logicalDeleteByExample(example);
     }
 
     public LitemallCart findById(Integer id) {

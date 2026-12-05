@@ -93,6 +93,11 @@ public interface JxcOrderMapper {
 
     String selectSubmittedMode(@Param("orderId") Integer orderId);
 
+    java.util.List<Integer> findPaidForCompletion(@Param("cutoff") LocalDateTime cutoff);
+
+    int markPaidAutoCompleted(@Param("orderId") Integer orderId, @Param("cutoff") LocalDateTime cutoff,
+                              @Param("now") LocalDateTime now);
+
     java.math.BigDecimal selectMemberDiscount(@Param("orderId") Integer orderId);
 
     LocalDateTime selectAutoRefundUntil(@Param("orderId") Integer orderId);

@@ -35,6 +35,8 @@ public interface JxcFulfillmentMapper {
                   @Param("requestId") String requestId);
 
     /** 取餐 CAS：仅 READY → PICKED_UP。 */
+    int markAutoCompleted(@Param("orderId") Integer orderId, @Param("now") LocalDateTime now);
+
     int markPicked(@Param("orderId") Integer orderId,
                    @Param("pickedAt") LocalDateTime pickedAt,
                    @Param("actor") String actor);
@@ -45,5 +47,6 @@ public interface JxcFulfillmentMapper {
 
     /** 转自取：DELIVERY → PICKUP 模式修正。 */
     int markModePickup(@Param("orderId") Integer orderId,
+                       @Param("pickupCode") String pickupCode,
                        @Param("updatedAt") LocalDateTime updatedAt);
 }

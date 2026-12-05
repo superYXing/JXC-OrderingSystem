@@ -17,6 +17,7 @@ public class JxcOrderSubmitRow {
     private Integer orderId;
     private String orderSn;
     private String mode;
+    private String storeCode;
     private LocalDateTime addTime;
 
     public Integer getId() {
@@ -69,6 +70,9 @@ public class JxcOrderSubmitRow {
 
     public String getMode() { return mode; }
     public void setMode(String mode) { this.mode = mode; }
+    public String getStoreCode() { return storeCode; }
+    public void setStoreCode(String storeCode) { this.storeCode = storeCode; }
+
     public LocalDateTime getAddTime() {
         return addTime;
     }

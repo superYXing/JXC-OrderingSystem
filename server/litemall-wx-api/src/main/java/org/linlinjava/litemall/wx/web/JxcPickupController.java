@@ -19,7 +19,7 @@ import org.springframework.web.bind.annotation.RestController;
  * 店主补记 402 走 /admin/jxc/order/completePickup。
  */
 @RestController
-@RequestMapping("/wx/order/pickup")
+@RequestMapping("/wx/order")
 public class JxcPickupController {
 
     @Autowired
@@ -27,8 +27,17 @@ public class JxcPickupController {
     @Autowired
     private LitemallOrderService orderService;
 
-    @PostMapping("confirm")
+    @PostMapping("pickup/confirm")
     public Object confirm(@LoginUser Integer userId, @RequestBody String body) {
+        return confirmOrder(userId, body, false);
+    }
+
+    @PostMapping("delivery/confirm")
+    public Object confirmDelivery(@LoginUser Integer userId, @RequestBody String body) {
+        return confirmOrder(userId, body, true);
+    }
+
+    private Object confirmOrder(Integer userId, String body, boolean delivery) {
         if (userId == null) {
             return ResponseUtil.unlogin();
         }
@@ -43,6 +52,8 @@ public class JxcPickupController {
         if (!order.getUserId().equals(userId)) {
             return ResponseUtil.fail(721, "不是当前用户的订单");
         }
-        return fulfillmentService.completePickup(orderId, "customer:" + userId, true);
+        return delivery
+                ? fulfillmentService.completeDelivery(orderId, "customer:" + userId, true)
+                : fulfillmentService.completePickup(orderId, "customer:" + userId, true);
     }
 }

@@ -7,6 +7,7 @@ import org.linlinjava.litemall.core.jxc.JxcOrderCancelService;
 import org.linlinjava.litemall.core.jxc.JxcRefundService;
 import org.linlinjava.litemall.core.util.JacksonUtil;
 import org.linlinjava.litemall.db.dao.JxcOrderMapper;
+import org.linlinjava.litemall.core.jxc.JxcStores;
 import org.linlinjava.litemall.db.dao.JxcOutboxTaskMapper;
 import org.linlinjava.litemall.db.dao.JxcRefundRecordMapper;
 import org.linlinjava.litemall.db.domain.JxcOutboxTask;
@@ -60,6 +61,7 @@ public class JxcOrderActionController {
     @Autowired
     private JxcTopupRequestMapper topupMapper;
 
+    @RequiresPermissions("admin:order:ship")
     @PostMapping("accept")
     public Object accept(@RequestBody String body) {
         Integer orderId = JacksonUtil.parseInteger(body, "orderId");
@@ -67,6 +69,7 @@ public class JxcOrderActionController {
         return fulfillmentService.accept(orderId, currentActor(), requestId);
     }
 
+    @RequiresPermissions("admin:order:ship")
     @PostMapping("ready")
     public Object ready(@RequestBody String body) {
         Integer orderId = JacksonUtil.parseInteger(body, "orderId");
@@ -75,6 +78,7 @@ public class JxcOrderActionController {
         return fulfillmentService.ready(orderId, version, currentActor(), requestId);
     }
 
+    @RequiresPermissions("admin:order:ship")
     @PostMapping("completePickup")
     public Object completePickup(@RequestBody String body) {
         Integer orderId = JacksonUtil.parseInteger(body, "orderId");
@@ -221,6 +225,7 @@ public class JxcOrderActionController {
     }
 
     /** 聚合详情（电脑后台 + 移动端共用）：状态 + 履约 + 配送 + 退款 + actions[]。 */
+    @RequiresPermissions("admin:order:read")
     @GetMapping("detail")
     public Object detail(@RequestParam Integer orderId) {
         var order = orderService.findById(orderId);
@@ -230,6 +235,8 @@ public class JxcOrderActionController {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("orderId", order.getId());
         data.put("orderSn", order.getOrderSn());
+        String storeCode = JxcStores.orderStore(orders.selectSubmitByOrderId(orderId));
+        data.put("storeName", JxcStores.storeName(storeCode));
         data.put("orderStatus", order.getOrderStatus());
         data.put("consignee", order.getConsignee());
         data.put("mobile", order.getMobile());
@@ -264,7 +271,7 @@ public class JxcOrderActionController {
         boolean refundReviewPending = orders.isRefundReviewPending(orderId);
         data.put("refundReviewPending", refundReviewPending);
 
-        // actions[] 服务端白名单：店主入口与店员入口由前端按角色渲染，服务端 Shiro 兜底
+        // 先按订单状态列出操作，再应用对应写接口的权限。
         List<String> actions = new ArrayList<>();
         short status = order.getOrderStatus() == null ? 0 : order.getOrderStatus();
         if (status == 101) {
@@ -278,8 +285,15 @@ public class JxcOrderActionController {
             } else if ("ACCEPTED".equals(fulfillment.getState())) {
                 actions.add("READY");
             } else if ("READY".equals(fulfillment.getState())) {
-                actions.add("DELIVERY".equals(fulfillment.getMode()) ? "COMPLETE_DELIVERY" : "COMPLETE_PICKUP");
+                if ("DELIVERY".equals(fulfillment.getMode())) {
+                    actions.add("COMPLETE_DELIVERY");
+                } else if (!refundReviewPending) {
+                    actions.add("COMPLETE_PICKUP");
+                }
             }
+        } else if ((status == 401 || status == 402) && refundReviewPending) {
+            actions.add("REFUND_REVIEW");
+            if (refundService.refundableFen(orderId) > 0) actions.add("MERCHANT_REFUND");
         } else if (status == 202) {
             if (refundService.refundableFen(orderId) > 0 && refundService.canRestartCancelledRefund(orderId)) {
                 actions.add("MERCHANT_REFUND");
@@ -301,6 +315,16 @@ public class JxcOrderActionController {
         }
         if (canReprint(status) && print != null && unresolvedPrint == null) {
             actions.add("REPRINT");
+        }
+        var subject = SecurityUtils.getSubject();
+        if (!subject.isPermitted("admin:order:refund")) {
+            actions.removeAll(List.of("MERCHANT_REFUND", "REFUND_REVIEW", "CONVERT_PICKUP"));
+        }
+        if (!subject.isPermitted("admin:order:ship")) {
+            actions.removeAll(List.of("ACCEPT", "READY", "COMPLETE_PICKUP", "COMPLETE_DELIVERY"));
+        }
+        if (!subject.isPermitted("admin:order:read")) {
+            actions.removeAll(List.of("REPRINT", "RESOLVE_UNKNOWN_PRINT"));
         }
         data.put("actions", actions);
         return org.linlinjava.litemall.core.util.ResponseUtil.ok(data);

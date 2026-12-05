@@ -10,6 +10,30 @@ page { background: #f2f2f7; color: #1c1c1e; }
   background: #fff;
   border-radius: 28rpx;
 }
+.fulfillment-modes {
+  display: flex;
+  gap: 8rpx;
+  padding: 6rpx;
+  margin-bottom: 16rpx;
+  border-radius: 18rpx;
+  background: #f2f2f7;
+}
+.fulfillment-mode {
+  flex: 1;
+  min-width: 0;
+  margin: 0;
+  padding: 0 8rpx;
+  border-radius: 14rpx;
+  background: transparent;
+  color: #56565c;
+  font-size: 28rpx;
+  font-weight: 600;
+  line-height: 66rpx;
+}
+.fulfillment-mode::after { border: 0; }
+.fulfillment-mode.is-current { background: #1c1c1e; color: #fff; }
+.fulfillment-mode[disabled] { opacity: .65; }
+
 .section-title { font-size: 32rpx; line-height: 1.35; font-weight: 650; margin-bottom: 12rpx; }
 .caption { font-size: 25rpx; line-height: 1.45; color: #6c6c70; }
 .row { display: flex; align-items: center; justify-content: space-between; gap: 20rpx; }
@@ -20,16 +44,37 @@ page { background: #f2f2f7; color: #1c1c1e; }
 .destination-name { font-size: 30rpx; font-weight: 600; line-height: 1.35; overflow-wrap: break-word; }
 .destination .caption { margin-top: 6rpx; }
 .chevron { width: 12rpx; height: 12rpx; margin-right: 4rpx; flex-shrink: 0; border: solid #8e8e93; border-width: 2rpx 2rpx 0 0; transform: rotate(45deg); }
+.address-row { display: flex; align-items: center; gap: 18rpx; min-height: 72rpx; padding: 0 0 14rpx; }
+.address-picker { flex: 1; min-width: 0; }
+.address-choice { min-height: 68rpx; }
+.address-kicker { color: #6c6c70; font-size: 24rpx; line-height: 1.35; margin-bottom: 4rpx; }
+.picker-arrow { width: 11rpx; height: 11rpx; margin-right: 8rpx; flex-shrink: 0; border: solid #66666d; border-width: 0 2rpx 2rpx 0; transform: rotate(45deg); }
+.text-button.address-manage { flex-shrink: 0; margin: 0 0 0 auto; }
+.text-button.wechat-phone { display: block; margin: 0 0 0 auto; color: #20553d; padding: 0 0 20rpx; text-align: right; }
 .phone-row { border-top: 1rpx solid #ededf0; min-height: 112rpx; font-size: 29rpx; }
 .phone-row label { flex-shrink: 0; }
 .checkout-input {
   box-sizing: border-box;
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
   padding: 0 18rpx;
   border: 1rpx solid rgba(60, 60, 67, .18);
   border-radius: 16rpx;
   background: rgba(60, 60, 67, .035);
   color: #1c1c1e;
 }
+.input-icon {
+  width: 46rpx;
+  height: 46rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex-shrink: 0;
+  background: #242426;
+  border-radius: 13rpx;
+}
+.phone-field { flex: 1; min-width: 0; }
 .phone-input { flex: 1; min-width: 0; height: 88rpx; font-size: 29rpx; text-align: right; }
 .placeholder { color: #707078; }
 
@@ -39,10 +84,13 @@ page { background: #f2f2f7; color: #1c1c1e; }
 .item .caption { margin-top: 6rpx; }
 .remark { padding-bottom: 22rpx; }
 .remark .section-title { display: block; }
-.remark-input { width: 100%; min-height: 88rpx; padding: 18rpx; font-size: 28rpx; line-height: 1.5; }
+.remark-field { width: 100%; align-items: flex-start; min-height: 88rpx; padding: 18rpx; }
+.remark-input { flex: 1; min-width: 0; font-size: 28rpx; line-height: 1.5; }
 .amount { flex-shrink: 0; font-size: 30rpx; font-weight: 600; font-variant-numeric: tabular-nums; }
 .fee { min-height: 78rpx; font-size: 28rpx; }
 .fee-note { padding: 0 0 18rpx; }
+.quote-actions { display: flex; gap: 24rpx; }
+.quote-actions .text-button { margin-left: 0; margin-right: 0; }
 .status, .recovery { padding: 26rpx 28rpx; }
 .text-button { display: inline-block; margin: 8rpx 0 0; padding: 10rpx 0; color: #1c1c1e; background: transparent; font-size: 27rpx; font-weight: 600; line-height: 1.35; }
 .text-button::after, .submit-button::after { border: 0; }
@@ -61,3 +109,54 @@ page { background: #f2f2f7; color: #1c1c1e; }
 .total-amount { font-size: 40rpx; font-weight: 700; line-height: 1.15; font-variant-numeric: tabular-nums; }
 .submit-button { flex: 1; min-width: 0; margin: 0; padding: 0 20rpx; background: #1c1c1e; color: #fff; font-size: 30rpx; line-height: 88rpx; border-radius: 22rpx; }
 .submit-button[disabled] { background: #e5e5ea; color: #6c6c70; }
+
+.pricing-popup { width: 600rpx; max-width: 86vw; color: #1c1c1e; }
+.pricing-title { padding: 48rpx 32rpx 0; text-align: center; font-size: 32rpx; font-weight: 700; }
+.pricing-content { padding: 28rpx 42rpx 38rpx; color: #626269; font-size: 28rpx; line-height: 1.55; text-align: center; }
+.pricing-distance { margin-bottom: 16rpx; }
+.pricing-distance-value { color: #1c1c1e; font-weight: 700; }
+.pricing-close { margin: 0; border-radius: 0; border-top: 1rpx solid #ededf0; background: #fff; color: #4e638e; font-size: 30rpx; font-weight: 600; line-height: 92rpx; }
+.pricing-close::after { border: 0; }
+
+.fuwang.checkout { background: #fbf4e8; color: #302217; }
+.fuwang .group, .fuwang .checkout-footer, .fuwang .pricing-popup { background: #fffcf6; }
+.fuwang .group { border: 1rpx solid #ead9bd; }
+.fuwang .fulfillment-modes, .fuwang .checkout-input { background: #f9eedc; border-color: #e3caa4; }
+.fuwang .fulfillment-mode.is-current, .fuwang .input-icon, .fuwang .submit-button:not([disabled]) { background: #a52217; color: #fff8e7; }
+.fuwang .total-amount, .fuwang .pricing-close, .fuwang .pricing-distance-value { color: #9f2118; }
+
+.checkout-title { text-align: center; padding: 14rpx 20rpx 7rpx; font-size: 36rpx; font-weight: 750; }
+.fuwang .checkout-content { padding: 18rpx 18rpx 24rpx; }
+.fuwang .group { margin-bottom: 16rpx; padding: 18rpx 20rpx 8rpx; border-color: #eee0c9; border-radius: 20rpx; }
+.fuwang .fulfillment-modes { padding: 0; border: 1rpx solid #caab7b; background: #faf4e9; }
+.fuwang .section-title { display: flex; align-items: center; gap: 12rpx; margin-bottom: 10rpx; color: #35241a; }
+.fuwang .section-title van-icon { color: #8d5426; }
+.fuwang .address-row { min-height: 70rpx; padding-bottom: 8rpx; }
+.fuwang .destination-name { font-size: 27rpx; }
+.fuwang .phone-row { min-height: 84rpx; }
+.fuwang .phone-input { height: 64rpx; }
+.fuwang .checkout-input { background: #fffbf4; border-color: #e2cfac; }
+.fuwang .input-icon { background: transparent; }
+.fuwang .remark { padding-bottom: 16rpx; }
+.fuwang .fee { min-height: 59rpx; }
+.fuwang .policy-note { margin: 4rpx 18rpx 7rpx; color: #8d5426; }
+.fuwang .checkout-footer { border: 1rpx solid #e7d4b5; border-radius: 20rpx 20rpx 0 0; }
+.fuwang .checkout-footer .total { display: flex; align-items: baseline; gap: 11rpx; }
+.fuwang .submit-button { line-height: 75rpx; border-radius: 17rpx; }
+
+.checkout-item-photo { display: block; width: 240rpx; height: 174rpx; flex: none; border-radius: 15rpx; background: #f5ead9; }
+
+.fuwang .checkout-title { height: 65rpx; display: flex; align-items: center; justify-content: center; padding: 0; }
+.fuwang .destination-group { padding-top: 0; border-color: #f1e7d9; }
+.fuwang .fulfillment-modes { margin: 0 -1rpx 19rpx; }
+.fuwang .delivery-title { display: flex; align-items: center; justify-content: space-between; min-height: 59rpx; }
+.fuwang .delivery-title .section-title { margin: 0; }
+.fuwang .delivery-title .address-manage { font-size: 23rpx; }
+.fuwang .delivery-address { padding: 5rpx 17rpx; border: 1rpx solid #dfccaa; border-radius: 15rpx; }
+.fuwang .delivery-address .address-choice { padding: 5rpx 0; }
+.fuwang .delivery-address .destination-name { font-size: 29rpx; }
+.fuwang .input-icon { background: #7d291a; }
+.fuwang .remark-field { position: relative; min-height: 103rpx; padding: 12rpx 16rpx 29rpx; }
+.remark-count { position: absolute; right: 14rpx; bottom: 7rpx; color: #796955; font-size: 21rpx; }
+.fuwang .policy-note { margin: 2rpx 0 4rpx; }
+.fuwang .checkout-footer { padding-left: 28rpx; padding-right: 24rpx; gap: 10rpx; }

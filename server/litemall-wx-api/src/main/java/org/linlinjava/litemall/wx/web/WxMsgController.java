@@ -8,6 +8,7 @@ import me.chanjar.weixin.common.error.WxErrorException;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.util.StringUtils;
 import org.springframework.web.bind.annotation.*;
 
 import jakarta.servlet.http.HttpServletRequest;
@@ -42,7 +43,7 @@ public class WxMsgController {
                          @RequestParam(required = false) String timestamp,
                          @RequestParam(required = false) String nonce,
                          @RequestParam(required = false) String echostr) {
-        return !wxMaService.checkSignature(timestamp, nonce, signature) ? "fail" : echostr;
+        return isVerified(timestamp, nonce, signature) ? echostr : "fail";
     }
 
     /**
@@ -54,6 +55,12 @@ public class WxMsgController {
      */
     @PostMapping(value = "/config", produces = "application/xml;charset=utf-8")
     public String config(HttpServletRequest request, HttpServletResponse response) {
+        if (!isVerified(request.getParameter("timestamp"), request.getParameter("nonce"),
+                request.getParameter("signature"))) {
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            return null;
+        }
+
         WxMaMessage wxMaMessage = null;
         try {
             wxMaMessage = WxMaMessage.fromXml(request.getInputStream());
@@ -74,11 +81,15 @@ public class WxMsgController {
             wxMaXmlOutMessage.setToUserName(wxMaMessage.getFromUser());
             wxMaXmlOutMessage.setFromUserName(wxMaMessage.getToUser());
             wxMaXmlOutMessage.setCreateTime(wxMaMessage.getCreateTime().longValue());
-            final String xml = wxMaXmlOutMessage.toXml();
-            logger.info(xml);
-            return xml;
+            return wxMaXmlOutMessage.toXml();
         }
         return null;
+    }
+
+    private boolean isVerified(String timestamp, String nonce, String signature) {
+        return StringUtils.hasText(timestamp) && StringUtils.hasText(nonce)
+                && StringUtils.hasText(signature) && StringUtils.hasText(wxMaService.getWxMaConfig().getToken())
+                && wxMaService.checkSignature(timestamp, nonce, signature);
     }
 
 }

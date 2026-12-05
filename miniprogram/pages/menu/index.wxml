@@ -1,11 +1,16 @@
-<view class="page">
+<page-meta page-style="{{fuwang ? 'background: #fbf4e8; color: #302217;' : ''}}" />
+<view class="page {{fuwang ? 'fuwang' : ''}}">
   <!-- 店铺头：白底，与原型 #page-menu 一致 -->
   <view class="shop-header">
+    <image wx:if="{{fuwang}}" class="fuwang-menu-brand" src="/images/fuwang/menu-plaque.webp" mode="widthFix" aria-label="津乡厨熟食·熏肉铺子" />
+    <view class="shop-title">
+      <button class="shop-title-store" bindtap="onSwitchStore" aria-label="切换门店，当前{{shop.branchName}}">
+        <van-icon name="shop-o" size="17px" />
+        <text class="name">{{shop.name}}</text><text class="store-name">（{{shop.shortName}}）</text>
+      </button>
+      <button class="store-switch" bindtap="onSwitchStore">切换门店</button>
+    </view>
     <view class="shop-top">
-      <view class="shop-title">
-        <van-icon name="shop-o" size="17px" color="#1C1C1E" />
-        <text class="name">{{shop.name}}</text>
-      </view>
       <view class="mode-switch">
         <view
           class="mode-option {{mode === 'pickup' ? 'active' : ''}}"
@@ -18,13 +23,19 @@
           bindtap="onMode"
         >跑腿配送</view>
       </view>
+      <view class="store-location-row">
+      <button class="shop-distance" bindtap="onLocate" aria-label="查看门店地图，{{shop.address}}{{shopDistance ? '，直线 ' + shopDistance : ''}}">
+        <van-icon name="location-o" size="14px" color="{{fuwang ? '#4d3020' : '#707075'}}" />
+        <view class="shop-location-copy">
+          <text class="shop-address">{{shop.address}}</text>
+          <text wx:if="{{shopDistance}}" class="shop-distance-value">直线 {{shopDistance}}</text>
+        </view>
+        <van-icon name="arrow" size="12px" color="{{fuwang ? '#4d3020' : '#707075'}}" />
+      </button>
+      </view>
     </view>
-    <view class="shop-distance" bindtap="onLocate">
-      <van-icon name="location-o" size="12px" color="#8E8E93" />
-      <text>{{shop.address}}</text>
-    </view>
-    <view class="shop-notice">
-      <text class="notice-text">商家公告：老汤慢卤，每日现卤现卖</text>
+    <view wx:if="{{!fuwang}}" class="shop-notice">
+      <text class="notice-text">商家公告：{{shopNotice}}</text>
       <text class="notice-more" bindtap="onNotice">更多⌄</text>
     </view>
   </view>
@@ -45,7 +56,7 @@
     </scroll-view>
 
     <scroll-view class="goods-panel" scroll-y>
-      <view class="goods-cate-title">{{activeCategoryName}}</view>
+      <view wx:if="{{!fuwang}}" class="goods-cate-title">{{activeCategoryName}}</view>
 
       <view wx:if="{{loading}}" class="state">
         <van-loading size="20px" color="#111">加载中</van-loading>
@@ -72,21 +83,25 @@
 
           <view class="info">
             <view class="gname" data-index="{{index}}" bindtap="openGoods">{{item.name}}</view>
-            <view class="gdesc">{{item.brief || item.unit}}</view>
+            <view class="gdesc">{{fuwang ? (activeCategoryId ? activeCategoryName : (item.brief || item.unit)) : (item.brief || item.unit)}}</view>
             <view class="price-row">
-              <view class="mprice"><text class="mprice-symbol">¥</text>{{item.memberPrice}}</view>
-              <view class="mtag">会员价</view>
+              <view wx:if="{{item.chili}}" class="mprice">免费</view>
+              <block wx:else>
+                <view class="mprice"><text class="mprice-symbol">¥</text>{{fuwang && !item.memberApplied ? item.listPrice : item.memberPrice}}</view>
+                <view wx:if="{{!fuwang || item.memberApplied}}" class="mtag">会员价</view>
+              </block>
             </view>
             <view class="goods-bottom">
-              <text class="oprice">¥{{item.listPrice}}</text>
+              <text wx:if="{{item.chili && !fuwang}}" class="oprice">最多 5 包</text>
+              <text wx:elif="{{!fuwang && !item.chili}}" class="oprice">¥{{item.listPrice}}</text>
               <view class="qty-control">
                 <view
-                  class="qty-btn {{item.qty ? '' : 'is-off'}}"
+                  wx:if="{{!fuwang || item.qty}}" class="qty-btn {{item.qty ? '' : 'is-off'}}"
                   data-index="{{index}}"
                   data-delta="-1"
                   bindtap="changeQty"
                 >−</view>
-                <text class="qty-num">{{item.qty}}</text>
+                <text wx:if="{{!fuwang || item.qty}}" class="qty-num">{{item.qty}}</text>
                 <view
                   class="qty-btn plus"
                   data-index="{{index}}"
@@ -104,7 +119,7 @@
   <!-- 底部购物车栏：白底黑按钮，位于 tabBar 之上 -->
   <view class="cart-bar">
     <view class="cart-icon" bindtap="toggleCart">
-      <van-icon name="shopping-cart-o" size="23px" color="#1C1C1E" />
+      <van-icon name="shopping-cart-o" size="23px" color="{{fuwang ? '#fff5df' : '#1C1C1E'}}" />
       <view wx:if="{{cartCount > 0}}" class="cart-count">{{cartCount}}</view>
     </view>
     <view class="cart-total">¥{{cartTotal}}</view>
@@ -112,18 +127,37 @@
   </view>
 
   <!-- 已选商品抽屉 -->
-  <van-popup show="{{cartVisible}}" position="bottom" round custom-class="cart-drawer" bind:close="toggleCart">
+  <van-popup show="{{cartVisible}}" position="bottom" round safe-area-inset-bottom="{{false}}" custom-class="cart-drawer" bind:close="closeCart">
     <view class="drawer-head">
       <text>已选商品</text>
-      <text class="drawer-clear" bindtap="clearCart">清空</text>
+      <view class="drawer-tools">
+        <button wx:if="{{cartList.length}}" class="drawer-clear" disabled="{{cartUpdating}}" bindtap="clearCart">清空</button>
+        <button class="drawer-close" bindtap="closeCart" aria-label="关闭购物车">×</button>
+      </view>
     </view>
     <scroll-view class="drawer-body" scroll-y>
       <view class="drawer-item" wx:for="{{cartList}}" wx:key="id">
-        <text class="drawer-name">{{item.goodsName}}</text>
-        <text class="drawer-qty">× {{item.number}}</text>
-        <text class="drawer-price">¥{{item.amount}}</text>
+        <view class="drawer-info">
+          <text class="drawer-name">{{item.goodsName}}</text>
+          <view wx:if="{{item.specLabel || item.cutLabel}}" class="drawer-options">
+            <text wx:if="{{item.specLabel}}">{{item.specLabel}}</text>
+            <text wx:if="{{item.cutLabel}}" class="drawer-cut">{{item.cutLabel}}</text>
+          </view>
+        </view>
+        <view class="drawer-line-bottom">
+          <text class="drawer-price">¥{{item.amount}}</text>
+          <view class="drawer-stepper">
+            <button class="drawer-minus" disabled="{{cartUpdating}}" data-id="{{item.id}}" data-delta="-1" bindtap="changeCartLine" aria-label="减少{{item.goodsName}}{{item.specLabel}}{{item.cutLabel}}数量">−</button>
+            <text>{{item.number}}</text>
+            <button class="drawer-plus" disabled="{{cartUpdating}}" data-id="{{item.id}}" data-delta="1" bindtap="changeCartLine" aria-label="增加{{item.goodsName}}{{item.specLabel}}{{item.cutLabel}}数量">+</button>
+          </view>
+        </view>
       </view>
       <view wx:if="{{!cartList.length}}" class="drawer-empty">购物车还是空的</view>
     </scroll-view>
+    <view class="drawer-footer">
+      <view><text class="drawer-summary">共 {{cartCount}} 件</text><text class="drawer-total">¥{{cartTotal}}</text></view>
+      <button class="drawer-checkout" disabled="{{cartUpdating || (!cartCount && !hasPendingOrder)}}" bindtap="onCheckout">{{hasPendingOrder ? '恢复订单' : '去结算'}}</button>
+    </view>
   </van-popup>
 </view>

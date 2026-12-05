@@ -1,5 +1,18 @@
 import request from '@/utils/request'
 
+export const PENDING_ORDER_CODES = [201, 301]
+export const ORDER_REFRESH = Symbol('order refresh')
+
+export async function orderWorkQueue(params) {
+  try {
+    return await request.get('/order/work-queue', { params })
+  } catch (error) {
+    if (error.status !== 404 && error.code !== 502) throw error
+    const data = await listOrders({ ...params, page: 1, limit: 1, orderStatusArray: PENDING_ORDER_CODES })
+    return { pending: data.total || 0 }
+  }
+}
+
 /** 订单列表：orderStatusArray 由页面把页签映射成真实状态码后传入。 */
 export function listOrders(params) {
   return request({ url: '/order/list', method: 'get', params })

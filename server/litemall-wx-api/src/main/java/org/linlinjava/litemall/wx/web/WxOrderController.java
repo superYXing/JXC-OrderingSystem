@@ -90,7 +90,8 @@ public class WxOrderController {
         if (requestId == null || requestId.isBlank()) {
             requestId = "legacy-cancel-" + orderId;
         }
-        return jxcOrderCancelService.customerCancel(userId, orderId, requestId, reason);
+        boolean unpaidOnly = Boolean.TRUE.equals(org.linlinjava.litemall.core.util.JacksonUtil.parseBoolean(body, "unpaidOnly"));
+        return jxcOrderCancelService.customerCancel(userId, orderId, requestId, reason, unpaidOnly);
     }
 
     /**

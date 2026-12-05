@@ -43,6 +43,16 @@ public interface JxcCatalogMapper {
     /**
      * 统计指向该分类的未删除商品数量（含已下架商品）。
      */
+    List<Integer> selectGoodsIdsByCategories(@Param("ids") List<Integer> ids);
+
+    List<Integer> selectExtraCategoryIds(@Param("goodsId") int goodsId);
+
+    List<Integer> selectExtraCategoriesForGoods(@Param("ids") List<Integer> ids);
+
+    int deleteExtraCategories(@Param("goodsId") int goodsId);
+
+    int insertExtraCategory(@Param("goodsId") int goodsId, @Param("categoryId") int categoryId);
+
     int countActiveGoodsByCategory(@Param("categoryId") Integer categoryId);
 
     /**

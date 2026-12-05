@@ -1,0 +1,13 @@
+.nav { background: #faf5eb; color: #24160f; }
+.nav.brand { background: #941b11; color: #fff5dc; }
+.nav.product .nav-row { background: #941b11; color: #fff5dc; }
+.nav.classic-warm { background: #f8e8da; }
+.nav.classic-white { background: #fff; }
+.nav.classic-cool { background: #f2f2f7; }
+.nav-row { position: relative; display: flex; justify-content: center; align-items: center; box-sizing: border-box; }
+.nav-title { font-size: 34rpx; font-weight: 650; }
+.nav.classic-warm .nav-title, .nav.classic-white .nav-title, .nav.classic-cool .nav-title { font-size: 17px; font-weight: 500; }
+.nav-brand { display: block; width: 315rpx; height: 89%; }
+.nav-back { position: absolute; left: 0; top: 0; height: 100%; width: 82rpx; margin: 0; padding: 0; border-radius: 0; display: flex; align-items: center; justify-content: center; background: transparent; color: inherit; }
+.nav-back::after { border: 0; }
+.nav-arrow { width: 16rpx; height: 16rpx; border: solid currentColor; border-width: 0 0 3rpx 3rpx; transform: rotate(45deg); }

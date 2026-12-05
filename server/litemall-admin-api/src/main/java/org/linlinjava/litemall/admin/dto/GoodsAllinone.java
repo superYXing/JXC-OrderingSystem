@@ -17,6 +17,15 @@ public class GoodsAllinone {
     LitemallGoodsAttribute[] attributes;
     GoodsProductCommand[] products;
     Integer version;
+    private java.util.List<Integer> categoryIds;
+
+    public java.util.List<Integer> getCategoryIds() {
+        return categoryIds;
+    }
+
+    public void setCategoryIds(java.util.List<Integer> categoryIds) {
+        this.categoryIds = categoryIds;
+    }
 
     public LitemallGoods getGoods() {
         return goods;

@@ -8,8 +8,7 @@ import { getToken, removeToken } from '@/utils/auth'
  */
 const service = axios.create({
   baseURL: '/admin',
-  timeout: 15000,
-  withCredentials: true
+  timeout: 15000
 })
 
 service.interceptors.request.use((config) => {
@@ -26,7 +25,7 @@ service.interceptors.response.use(
   (response) => {
     const body = response.data
     if (!body || typeof body.errno === 'undefined') {
-      return Promise.reject(Object.assign(new Error('返回格式异常'), { systemError: true }))
+      return Promise.reject(Object.assign(new Error('后端返回格式异常'), { systemError: true }))
     }
     if (body.errno === 0) {
       return body.data
@@ -47,14 +46,16 @@ service.interceptors.response.use(
       ElMessage.error('当前账号没有该操作权限')
       return Promise.reject(new Error(body.errmsg || '没有权限'))
     }
-    const message = body.errmsg || '请求失败'
-    return Promise.reject(Object.assign(new Error(message), { systemError: Number(body.errno) >= 500 && Number(body.errno) < 506 }))
+    const code = Number(body.errno)
+    const message = code === 502 ? '后端处理失败（业务码 502）' : body.errmsg || '请求失败'
+    return Promise.reject(Object.assign(new Error(message), { code, systemError: code >= 500 && code < 506 }))
   },
   (error) => {
-    const message = error.response && error.response.status === 404
-      ? '接口不存在（404）'
-      : '连不上后端服务'
-    return Promise.reject(Object.assign(new Error(message), { systemError: true }))
+    const status = error.response?.status
+    const message = status === 404 ? '当前后端未提供此接口（HTTP 404）'
+      : status ? '后端请求失败（HTTP ' + status + '）'
+      : error.code === 'ECONNABORTED' ? '后端响应超时' : '连不上后端服务'
+    return Promise.reject(Object.assign(new Error(message), { status, systemError: true }))
   }
 )
 

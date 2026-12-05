@@ -65,6 +65,14 @@ public class JxcPricingService {
         return resolvePrice(listPrice, currentProfile(userId));
     }
 
+    public PriceQuote resolveGoodsPrice(String goodsSn, BigDecimal listPrice, MemberProfile profile) {
+        if (JxcCartOptions.isChili(goodsSn)) {
+            BigDecimal free = BigDecimal.ZERO.setScale(PRICE_SCALE);
+            return new PriceQuote(free, free, free, TYPE_NORMAL, false);
+        }
+        return resolvePrice(listPrice, profile);
+    }
+
     /** 当前会员资料；未登录返回 NORMAL 身份，便于统一处理。 */
     public MemberProfile currentProfile(Integer userId) {
         return memberService == null ? null : memberService.currentProfile(userId, Clock.systemDefaultZone());
@@ -85,8 +93,8 @@ public class JxcPricingService {
     // ------------------------------------------------------------------ 视图包装
 
     /** 商品详情里的单个 SKU：原字段不动，补三个只读计价字段。 */
-    public PricedProduct priceProduct(LitemallGoodsProduct product, MemberProfile profile) {
-        PriceQuote quote = resolvePrice(product.getPrice(), profile);
+    public PricedProduct priceProduct(LitemallGoodsProduct product, String goodsSn, MemberProfile profile) {
+        PriceQuote quote = resolveGoodsPrice(goodsSn, product.getPrice(), profile);
         PricedProduct view = new PricedProduct();
         view.setId(product.getId());
         view.setGoodsId(product.getGoodsId());
@@ -104,10 +112,11 @@ public class JxcPricingService {
 
     /** 商品列表项：以最低普通价作为起售价，补四个计价字段。 */
     public PricedGoods priceGoods(LitemallGoods goods, MemberProfile profile) {
-        PriceQuote quote = resolvePrice(goods.getRetailPrice(), profile);
+        PriceQuote quote = resolveGoodsPrice(goods.getGoodsSn(), goods.getRetailPrice(), profile);
         PricedGoods view = new PricedGoods();
         view.setId(goods.getId());
         view.setGoodsSn(goods.getGoodsSn());
+        view.setCutEnabled(JxcCartOptions.allowsCut(goods.getGoodsSn(), goods.getCutEnabled()));
         view.setName(goods.getName());
         view.setCategoryId(goods.getCategoryId());
         view.setBrandId(goods.getBrandId());

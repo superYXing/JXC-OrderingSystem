@@ -11,6 +11,35 @@ const { ensureCloudInitialized } = require('./jxc-cloud')
 
 /** 并发登录只发一次请求：页面同时触发多个接口时不应该连开五次 wx.login。 */
 let loginPromise = null
+let lastPosition
+let positionRequest
+
+function recentPosition() {
+  return lastPosition && Date.now() - lastPosition.receivedAt < 5 * 60 * 1000
+    ? lastPosition.position
+    : null
+}
+
+function currentPosition() {
+  const cached = recentPosition()
+  if (cached) return Promise.resolve(cached)
+  if (positionRequest) return positionRequest
+  if (typeof wx.getLocation !== 'function') return Promise.resolve(null)
+  positionRequest = new Promise(resolve => {
+    wx.getLocation({
+      type: 'gcj02',
+      success: ({ latitude, longitude }) => {
+        const position = { latitude, longitude }
+        lastPosition = { position, receivedAt: Date.now() }
+        resolve(position)
+      },
+      fail: () => resolve(null)
+    })
+  }).catch(() => null).finally(() => {
+    positionRequest = null
+  })
+  return positionRequest
+}
 
 function baseUrl() {
   return String(CONFIG.apiBaseUrl || '').replace(/\/+$/, '')
@@ -181,7 +210,12 @@ module.exports = {
   baseUrl,
   ensureLogin: () => login(false),
   relogin: () => login(true),
-  logout: () => wx.removeStorageSync('token'),
+  logout: () => {
+    lastPosition = null
+    wx.removeStorageSync('token')
+  },
+  recentPosition,
+  currentPosition,
   isLoggedIn: () => !!token(),
   get: (path, data, extra) => request(path, Object.assign({ method: 'GET', data }, extra || {})),
   post: (path, data, extra) => request(path, Object.assign({ method: 'POST', data }, extra || {}))

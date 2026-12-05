@@ -1,10 +1,10 @@
 <template>
   <div class="app-shell">
     <aside class="sidebar">
-      <div class="brand">
-        <img class="brand-logo" src="/brand-logo.jpg" alt="津乡厨" />
+      <router-link class="brand" :to="homePath" aria-label="津乡厨商家后台首页">
+        <img class="brand-logo" src="/brand-logo.jpg" alt="" />
         <div><strong>津乡厨</strong><span>商家后台</span></div>
-      </div>
+      </router-link>
 
       <div class="nav-caption">经营管理</div>
       <nav aria-label="主导航">
@@ -16,7 +16,7 @@
         >
           <i :class="item.meta.icon" />
           <span>{{ item.meta.title }}</span>
-          <span v-if="item.path === 'orders' && pendingCount" class="nav-count">{{ pendingCount }}</span>
+          <span v-if="item.path === 'orders' && queue.pending" class="nav-count">{{ queue.pending }}</span>
         </button>
       </nav>
 
@@ -36,8 +36,12 @@
       <header class="topbar">
         <div class="breadcrumb">工作空间<span>/</span><b>{{ currentTitle }}</b></div>
         <div class="topbar-right">
+          <router-link v-if="queue.refund" class="refund-link" :to="{ name: 'Orders', query: { queue: 'refund' } }">
+            退款待审 <strong>{{ queue.refund }}</strong>
+          </router-link>
           <span class="today-label">{{ today }}</span>
           <div class="top-avatar">店</div>
+          <button class="mobile-logout" type="button" @click="onLogout">退出</button>
         </div>
       </header>
       <main>
@@ -48,13 +52,14 @@
 </template>
 
 <script>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, onUnmounted, provide, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
 import { useStore } from 'vuex'
-import { menuRoutes } from '@/router'
-import { listOrders } from '@/api/order'
+import { dashboardRoute, menuRoutes } from '@/router'
+import { ORDER_REFRESH, orderWorkQueue } from '@/api/order'
 
 const WEEK = ['周日', '周一', '周二', '周三', '周四', '周五', '周六']
+const ORDER_REFRESH_MS = 15000
 
 export default {
   name: 'AdminLayout',
@@ -62,7 +67,11 @@ export default {
     const route = useRoute()
     const router = useRouter()
     const store = useStore()
-    const pendingCount = ref(0)
+    const queue = ref({})
+    const queueUnavailable = ref(false)
+    const refreshTick = ref(0)
+    let queueLoading = false
+    let timer
 
     const name = computed(() => store.state.name)
     const roleLabel = computed(() => {
@@ -74,10 +83,10 @@ export default {
       if (!item.meta.perm) return true
       return store.getters.can(item.meta.perm)
     }))
-    const currentTitle = computed(() => {
-      const hit = menuRoutes.find((item) => route.path === '/' + item.path)
-      return hit ? hit.meta.title : '订单'
-    })
+    const currentTitle = computed(() => route.meta.title)
+    const homePath = computed(() => store.getters.can(dashboardRoute.meta.perm)
+      ? '/dashboard'
+      : visibleNav.value.length ? '/' + visibleNav.value[0].path : '/')
     const today = computed(() => {
       const now = new Date()
       return `${now.getMonth() + 1}月${now.getDate()}日 · ${WEEK[now.getDay()]}`
@@ -87,14 +96,28 @@ export default {
       router.push('/' + path)
     }
 
-    async function loadPending() {
-      if (!store.getters.can('GET /admin/order/list')) return
+    async function refreshQueue() {
+      if (queueLoading || !store.getters.can('GET /admin/order/list')) return
+      queueLoading = true
       try {
-        const data = await listOrders({ orderStatusArray: [201], page: 1, limit: 1 })
-        pendingCount.value = data.total || 0
-      } catch (e) {
-        pendingCount.value = 0
+        queue.value = await orderWorkQueue()
+        queueUnavailable.value = !Number.isFinite(queue.value.refund)
+      } catch {
+        queueUnavailable.value = true
+      } finally {
+        queueLoading = false
       }
+    }
+    provide(ORDER_REFRESH, { queue, queueUnavailable, refreshTick, refreshQueue })
+
+    function poll() {
+      if (document.hidden || !store.getters.can('GET /admin/order/list')) return
+      refreshQueue()
+      refreshTick.value++
+    }
+
+    function visibilityChanged() {
+      if (!document.hidden) poll()
     }
 
     async function onLogout() {
@@ -102,9 +125,34 @@ export default {
       router.replace('/login')
     }
 
-    onMounted(loadPending)
+    onMounted(() => {
+      refreshQueue()
+      timer = window.setInterval(poll, ORDER_REFRESH_MS)
+      document.addEventListener('visibilitychange', visibilityChanged)
+    })
+    onUnmounted(() => {
+      window.clearInterval(timer)
+      document.removeEventListener('visibilitychange', visibilityChanged)
+    })
 
-    return { route, name, roleLabel, visibleNav, currentTitle, today, pendingCount, go, onLogout }
+    return { route, name, roleLabel, visibleNav, currentTitle, homePath, today, queue, go, onLogout }
   }
 }
 </script>
+
+<style scoped>
+.brand { color: inherit; text-decoration: none; }
+.brand:focus-visible { outline: 2px solid var(--blue); outline-offset: 4px; border-radius: 8px; }
+.refund-link {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 6px 10px;
+  border: 1px solid #f0ddbd;
+  border-radius: 7px;
+  background: #fff8eb;
+  color: #815018;
+  font-size: 12px;
+  text-decoration: none;
+}
+</style>

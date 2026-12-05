@@ -5,11 +5,16 @@ import org.linlinjava.litemall.db.domain.LitemallStorage;
 import org.linlinjava.litemall.db.service.LitemallStorageService;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
+import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
+import org.springframework.http.MediaTypeFactory;
 import org.springframework.http.ResponseEntity;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.*;
+
+import java.nio.charset.StandardCharsets;
+import java.util.Set;
 
 /**
  * 对象存储服务
@@ -18,6 +23,10 @@ import org.springframework.web.bind.annotation.*;
 @RequestMapping("/wx/storage")
 @Validated
 public class WxStorageController {
+    private static final Set<String> INLINE_IMAGE_TYPES = Set.of(
+            "image/jpeg", "image/png", "image/gif", "image/webp",
+            "image/avif", "image/apng", "image/bmp", "image/tiff",
+            "image/vnd.microsoft.icon", "image/x-icon");
     @Autowired
     private StorageService storageService;
     @Autowired
@@ -38,14 +47,19 @@ public class WxStorageController {
         if (key.contains("../")) {
             return ResponseEntity.badRequest().build();
         }
-        String type = litemallStorage.getType();
-        MediaType mediaType = MediaType.parseMediaType(type);
-
         Resource file = storageService.loadAsResource(key);
         if (file == null) {
             return ResponseEntity.notFound().build();
         }
-        return ResponseEntity.ok().contentType(mediaType).body(file);
+        // A stored Content-Type can originate with the uploader. Only serve raster images inline.
+        MediaType imageType = MediaTypeFactory.getMediaType(key)
+                .filter(type -> INLINE_IMAGE_TYPES.contains(type.toString()))
+                .orElse(null);
+        if (imageType == null) {
+            return asAttachment(file);
+        }
+        return ResponseEntity.ok().contentType(imageType)
+                .header("X-Content-Type-Options", "nosniff").body(file);
     }
 
     /**
@@ -64,15 +78,19 @@ public class WxStorageController {
             return ResponseEntity.badRequest().build();
         }
 
-        String type = litemallStorage.getType();
-        MediaType mediaType = MediaType.parseMediaType(type);
-
         Resource file = storageService.loadAsResource(key);
         if (file == null) {
             return ResponseEntity.notFound().build();
         }
-        return ResponseEntity.ok().contentType(mediaType).header(HttpHeaders.CONTENT_DISPOSITION,
-                "attachment; filename=\"" + file.getFilename() + "\"").body(file);
+        return asAttachment(file);
+    }
+
+    private ResponseEntity<Resource> asAttachment(Resource file) {
+        ContentDisposition disposition = ContentDisposition.attachment()
+                .filename(file.getFilename(), StandardCharsets.UTF_8).build();
+        return ResponseEntity.ok().contentType(MediaType.APPLICATION_OCTET_STREAM)
+                .header(HttpHeaders.CONTENT_DISPOSITION, disposition.toString())
+                .header("X-Content-Type-Options", "nosniff").body(file);
     }
 
 }

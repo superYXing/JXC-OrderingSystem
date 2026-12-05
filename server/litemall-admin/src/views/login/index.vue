@@ -9,7 +9,7 @@
         </div>
       </div>
 
-      <el-form :model="form" label-position="top" @submit.prevent>
+      <el-form :model="form" label-position="top" @submit.prevent="submit" id="merchant-login">
         <el-form-item label="账号">
           <el-input v-model="form.username" placeholder="请输入后台账号" size="large" autocomplete="username" />
         </el-form-item>
@@ -21,16 +21,12 @@
             size="large"
             show-password
             autocomplete="current-password"
-            @keyup.enter="submit"
           />
         </el-form-item>
       </el-form>
 
-      <SystemError v-if="systemError" :retry="false" />
-      <div v-else-if="error" class="login-error">{{ error }}</div>
-
-      <el-button class="primary login-submit" :loading="loading" @click="submit">登录</el-button>
-      <p class="login-note">账号由店主在后台分配；店员登录后只看到订单入口。</p>
+      <div v-if="error" class="login-error" role="alert">{{ error }}</div>
+      <el-button class="primary login-submit" :loading="loading" native-type="submit" form="merchant-login">登录</el-button>
     </div>
   </div>
 </template>
@@ -38,6 +34,7 @@
 <script>
 import { reactive, ref } from 'vue'
 import { useRoute, useRouter } from 'vue-router'
+import { defaultMerchantRoute } from '@/router'
 import { useStore } from 'vuex'
 
 export default {
@@ -48,12 +45,10 @@ export default {
     const route = useRoute()
     const form = reactive({ username: '', password: '' })
     const loading = ref(false)
-    const systemError = ref(false)
     const error = ref('')
 
     async function submit() {
       if (loading.value) return
-      systemError.value = false
       error.value = ''
       if (!form.username || !form.password) {
         error.value = '账号和密码都要填写'
@@ -64,16 +59,15 @@ export default {
         await store.dispatch('login', { username: form.username, password: form.password })
         await store.dispatch('loadProfile')
         const redirect = route.query.redirect
-        router.replace(typeof redirect === 'string' && redirect !== '/login' ? redirect : '/orders')
+        router.replace(typeof redirect === 'string' && redirect !== '/login' ? redirect : defaultMerchantRoute)
       } catch (e) {
-        systemError.value = !!e.systemError
         error.value = e.message || '登录失败'
       } finally {
         loading.value = false
       }
     }
 
-    return { form, loading, error, systemError, submit }
+    return { form, loading, error, submit }
   }
 }
 </script>

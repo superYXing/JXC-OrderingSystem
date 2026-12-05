@@ -5,7 +5,6 @@
         <div class="eyebrow">政远路店</div>
         <h1>门店设置</h1>
       </div>
-      <div class="heading-note">门店营业与订单规则</div>
     </div>
 
     <section class="surface settings-surface">
@@ -23,82 +22,131 @@
       <div class="settings-content">
         <div class="settings-title">
           <h2>{{ currentLabel }}</h2>
-          <span class="quiet-label">门店规则</span>
         </div>
 
         <template v-if="groupId === 'store'">
-          <SystemError v-if="loadError" @retry="load" />
-          <el-form v-else-if="form" label-position="top" @submit.prevent="save">
+          <SystemError v-if="loadError" :message="loadError" @retry="load" />
+          <el-form v-else-if="form" class="settings-form" label-position="top" :disabled="!canSave" @submit.prevent="save">
             <el-form-item label="营业时段">
-              <input v-model="form.openTime" type="time" required /> 至
-              <input v-model="form.closeTime" type="time" required />
+              <div class="settings-fields">
+                <el-time-picker v-model="form.openTime" format="HH:mm" value-format="HH:mm"
+                  aria-label="开始营业时间" placeholder="开始营业" :clearable="false" />
+                <span>至</span>
+                <el-time-picker v-model="form.closeTime" format="HH:mm" value-format="HH:mm"
+                  aria-label="结束营业时间" placeholder="结束营业" :clearable="false" />
+              </div>
             </el-form-item>
             <el-form-item label="未付款有效期（分钟）">
               <el-input-number v-model="form.payMinutes" :min="1" :max="1440" :precision="0" />
               <p class="plain-footnote">到期关单后释放占用库存。</p>
             </el-form-item>
-            <el-form-item label="自取自动同意退款时限（分钟）">
-              <el-input-number v-model="form.pickupRefundMinutes" :min="0" :max="1440" :precision="0" />
-            </el-form-item>
-            <el-form-item label="外送自动同意退款时限（分钟）">
-              <el-input-number v-model="form.deliveryRefundMinutes" :min="0" :max="1440" :precision="0" />
-              <p class="plain-footnote">从付款起算，接单后转人工。设为 0 表示全部人工审核。</p>
-            </el-form-item>
             <el-form-item label="暂停接新单"><el-switch v-model="form.paused" /></el-form-item>
-            <el-button type="primary" native-type="submit" :loading="saving">保存营业设置</el-button>
+            <el-button v-if="canSave" type="primary" native-type="submit" :loading="saving">保存营业设置</el-button>
           </el-form>
           <p v-else>正在读取门店设置…</p>
         </template>
 
         <template v-if="groupId === 'delivery'">
-          <div v-for="row in deliveryRows" :key="row.label" class="setting-row">
-            <div class="setting-label">{{ row.label }}<small v-if="row.note">{{ row.note }}</small></div>
-            <span>{{ row.value }}</span>
-          </div>
+          <SystemError v-if="delivery.error" :message="delivery.error" @retry="loadDelivery" />
+          <el-form v-else-if="delivery.form" class="settings-form" label-position="top" :disabled="!canSave" @submit.prevent="saveDelivery">
+            <el-form-item label="配送范围">
+              <span>宝坻城区（宝平街道、钰华街道、海滨街道）</span>
+            </el-form-item>
+            <fieldset class="settings-section">
+              <legend>顾客运费</legend>
+              <div class="settings-pricing">
+                <el-form-item v-for="field in pricingFields" :key="field.key" :label="field.label">
+                  <el-input-number v-model="delivery.form[field.key]" :min="0" :max="field.max"
+                    :precision="0" :aria-label="field.label" />
+                </el-form-item>
+              </div>
+            </fieldset>
+            <el-button v-if="canSave" type="primary" native-type="submit" :loading="delivery.saving">保存配送设置</el-button>
+          </el-form>
+          <p v-else>正在读取配送设置…</p>
         </template>
 
         <template v-if="groupId === 'print'">
-          <div v-for="row in printRows" :key="row.label" class="setting-row">
-            <div class="setting-label">{{ row.label }}<small v-if="row.note">{{ row.note }}</small></div>
-            <span>{{ row.value }}</span>
-          </div>
+          <p>默认在付款确认后打印首张小票。自取和配送使用各自的模板。</p>
+          <ReceiptEditor />
         </template>
 
         <template v-if="groupId === 'rules'">
-          <div v-for="row in ruleRows" :key="row.label" class="setting-row">
-            <div class="setting-label">{{ row.label }}<small v-if="row.note">{{ row.note }}</small></div>
-            <span>{{ row.value }}</span>
-          </div>
+          <SystemError v-if="completion.error" :message="completion.error" @retry="loadCompletion" />
+          <el-form v-else-if="completion.form" class="settings-form" label-position="top" :disabled="!canSave" @submit.prevent="saveCompletion">
+            <el-form-item label="付款后自动完成">
+              <div class="settings-fields">
+                <el-input-number v-model="completion.form.hours" :min="0" :max="35791394" :precision="0" aria-label="自动完成小时数" />
+                <span>小时</span>
+                <el-input-number v-model="completion.form.minutes" :min="0" :max="59" :precision="0" aria-label="自动完成分钟数" />
+                <span>分钟</span>
+              </div>
+            </el-form-item>
+            <el-button v-if="canSave" type="primary" native-type="submit" :loading="completion.saving">保存订单规则</el-button>
+          </el-form>
+          <p v-else>正在读取订单规则…</p>
         </template>
 
         <template v-if="groupId === 'devices'">
-          <div v-for="device in devices" :key="device.name" class="device-card">
-            <span class="device-icon"><i :class="device.icon" /></span>
-            <div>
-              <strong>{{ device.name }}</strong>
-              <small>{{ device.note }}</small>
-            </div>
-            <span class="device-state">{{ device.state }}</span>
-          </div>
-          <p class="plain-footnote">设备接入后可管理打印和提醒。</p>
+          <PrinterPanel />
         </template>
 
-        <div v-if="groupId !== 'store'" class="settings-footer">
-          <span>相关能力接通后可在此管理。</span>
-        </div>
       </div>
     </section>
   </div>
 </template>
 
 <script>
-import { computed, onMounted, ref } from 'vue'
+import { computed, onMounted, reactive, ref, watch } from 'vue'
 import { ElMessage } from 'element-plus'
+import { useStore } from 'vuex'
 import request from '@/utils/request'
+import ReceiptEditor from './ReceiptEditor.vue'
+import PrinterPanel from './PrinterPanel.vue'
+
+const pricingFields = [
+  { key: 'includedMeters', label: '起步里程（公里）', max: 2147483 },
+  { key: 'baseFeeFen', label: '起步运费（元）', max: 21474836 },
+  { key: 'perKmFen', label: '超出后每公里（元）', max: 21474836 }
+]
+
+const deliveryScales = { includedMeters: 1000, baseFeeFen: 100, perKmFen: 100 }
+
+function useRuleForm(path, label, toForm) {
+  const state = reactive({ form: null, error: '', loading: false, saving: false })
+  async function load() {
+    if (state.loading) return
+    state.loading = true
+    state.error = ''
+    try {
+      state.form = toForm(await request.get(path))
+    } catch (error) {
+      state.error = label + '读取失败 · ' + error.message
+    } finally {
+      state.loading = false
+    }
+  }
+  async function save(payload, message) {
+    if (state.saving) return
+    state.saving = true
+    try {
+      state.form = toForm(await request.post(path, payload))
+      ElMessage.success(message)
+    } catch (error) {
+      ElMessage.error(error.message || '保存失败')
+    } finally {
+      state.saving = false
+    }
+  }
+  return { state, load, save }
+}
 
 export default {
   name: 'SettingsView',
+  components: { ReceiptEditor, PrinterPanel },
   setup() {
+    const store = useStore()
+    const canSave = computed(() => store.getters.can('POST /admin/shop-settings'))
     const groups = [
       { id: 'store', label: '营业', icon: 'el-icon-time' },
       { id: 'delivery', label: '配送', icon: 'el-icon-bicycle' },
@@ -111,20 +159,22 @@ export default {
 
     const form = ref(null)
     const saving = ref(false)
-    const loadError = ref(false)
+    const loadError = ref('')
     async function load() {
-      loadError.value = false
+      loadError.value = ''
       try {
         form.value = await request.get('/shop-settings')
-      } catch {
-        loadError.value = true
+      } catch (error) {
+        loadError.value = '营业设置读取失败 · ' + error.message
       }
     }
     async function save() {
-      if (!form.value || saving.value) return
+      if (!canSave.value || !form.value || saving.value) return
+      if (!form.value.openTime || !form.value.closeTime) return ElMessage.warning('请填写完整的营业时段')
       saving.value = true
       try {
-        form.value = await request.post('/shop-settings', form.value)
+        const { openTime, closeTime, paused, payMinutes } = form.value
+        form.value = await request.post('/shop-settings', { openTime, closeTime, paused, payMinutes })
         ElMessage.success('营业设置已保存')
       } catch (error) {
         ElMessage.error(error.message || '保存失败')
@@ -134,30 +184,57 @@ export default {
     }
     onMounted(load)
 
-    const deliveryRows = computed(() => [
-      { label: '外送方式', value: '店员线下叫单', note: '接单后凭店内订单和收货信息安排' },
-      { label: '顾客运费', value: form.value ? '¥' + Number(form.value.deliveryFee || 0).toFixed(2) : '读取中' }
-    ])
+    const delivery = useRuleForm('/shop-settings/delivery', '配送设置', (data) => Object.fromEntries(
+      Object.entries(deliveryScales).map(([key, scale]) => [key, Math.round(data[key] / scale)])
+    ))
+    const completion = useRuleForm('/shop-settings/completion', '订单规则', ({ autoCompleteMinutes }) => ({
+      hours: Math.floor(autoCompleteMinutes / 60),
+      minutes: autoCompleteMinutes % 60
+    }))
 
-    const printRows = [
-      { label: '打印设备', value: '飞鹅云打印机', note: '设备未连接' },
-      { label: '默认自动打印', value: '接单后', note: '付款后打印为可选项' },
-      { label: '打印异常', value: '不要求纸质单', note: '用手机单号与骑手口头核对商品' }
-    ]
+    watch(groupId, (group) => {
+      if (group === 'delivery' && !delivery.state.form) delivery.load()
+      if (group === 'rules' && !completion.state.form) completion.load()
+    })
 
-    const ruleRows = [
-      { label: '会员计价', value: '有效会员商品 88 折', note: '先取整到分再乘数量，运费不折扣' },
-      { label: '到店自取', value: '顾客展示订单码，无需后台核销' },
-      { label: '未接单超时', value: '10 分钟提醒商家' },
-      { label: '顾客申请退款', value: '未接单且在时限内自动全退', note: '接单后或超过时限由店主审核' }
-    ]
+    function saveDelivery() {
+      if (!canSave.value) return
+      const data = delivery.state.form
+      if (!Object.keys(deliveryScales).every((key) => Number.isInteger(data[key]) && data[key] >= 0)) {
+        return ElMessage.warning('请填写有效的运费规则')
+      }
+      const payload = Object.fromEntries(
+        Object.entries(deliveryScales).map(([key, scale]) => [key, data[key] * scale])
+      )
+      return delivery.save(payload, '配送设置已保存')
+    }
 
-    const devices = [
-      { name: '飞鹅云打印机', note: '设备账号与纸宽待核验', state: '未连接', icon: 'el-icon-printer' },
-      { name: '接单提醒', note: '网页提示音不保证送达，手机端推送待实现', state: '未实现', icon: 'el-icon-bell' }
-    ]
+    function saveCompletion() {
+      if (!canSave.value) return
+      const { hours, minutes } = completion.state.form
+      const total = hours * 60 + minutes
+      if (!Number.isInteger(hours) || !Number.isInteger(minutes) || total < 1 || total > 2147483647) {
+        return ElMessage.warning('请填写有效的自动完成时长，最少 1 分钟')
+      }
+      return completion.save({ autoCompleteMinutes: total }, '订单规则已保存')
+    }
 
-    return { groups, groupId, currentLabel, form, saving, loadError, load, save, deliveryRows, printRows, ruleRows, devices }
+    return {
+      groups, groupId, currentLabel, form, saving, loadError, load, save, pricingFields, canSave,
+      delivery: delivery.state, loadDelivery: delivery.load, saveDelivery,
+      completion: completion.state, loadCompletion: completion.load, saveCompletion
+    }
   }
 }
 </script>
+
+<style scoped>
+.settings-form { padding: 8px 0 28px; }
+.settings-fields { display: flex; flex-wrap: wrap; align-items: center; gap: 10px; }
+.settings-fields .el-date-editor { width: 144px; }
+.settings-fields span { color: #62646e; }
+.settings-section { margin: 0 0 20px; padding: 14px 16px; border: 1px solid #e9e9ef; border-radius: 10px; }
+.settings-section legend { padding: 0 6px; color: #535661; font-size: 14px; }
+.settings-pricing { display: flex; flex-wrap: wrap; gap: 12px 20px; }
+.settings-pricing .el-form-item { margin-bottom: 4px; }
+</style>

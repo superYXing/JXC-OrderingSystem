@@ -67,13 +67,42 @@ page {
 }
 
 .shop-distance {
-  font-size: 22rpx;
+  width: 100%;
+  min-height: 56rpx;
+  padding: 0;
+  margin: 14rpx 0 0;
+  background: transparent;
+  border-radius: 8rpx;
+  font-size: 23rpx;
+  font-weight: 400;
   line-height: 34rpx;
-  color: #8E8E93;
-  margin-top: 22rpx;
+  color: #707075;
+  display: flex;
+  align-items: center;
+  text-align: left;
+  gap: 8rpx;
+}
+
+.shop-distance::after {
+  border: 0;
+}
+
+.shop-location-copy {
   display: flex;
   align-items: center;
   gap: 8rpx;
+  flex: 1;
+  min-width: 0;
+}
+
+.shop-address {
+  flex: 1;
+  min-width: 0;
+}
+
+.shop-distance-value {
+  flex-shrink: 0;
+  color: #1c1c1e;
 }
 
 .shop-notice {
@@ -415,62 +444,202 @@ page {
   opacity: 0.4;
 }
 
-/* ---------------- 购物车抽屉 ---------------- */
+/* 购物车弹层 */
 .cart-drawer {
-  padding-bottom: 0;
+  font-family: inherit;
 }
 
-.drawer-head {
+.drawer-head, .drawer-footer, .drawer-line-bottom {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  font-size: 28rpx;
-  font-weight: 700;
-  padding: 28rpx 36rpx 20rpx;
+  gap: 20rpx;
 }
 
-.drawer-clear {
-  color: #8E8E93;
-  font-size: 24rpx;
-  font-weight: 400;
+.drawer-head {
+  padding: 20rpx 28rpx;
+  font-size: 32rpx;
+  font-weight: 700;
+}
+
+.drawer-tools, .drawer-options, .drawer-stepper {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
 }
 
 .drawer-body {
-  max-height: 50vh;
-  padding: 0 36rpx 36rpx;
+  width: 100%;
+  box-sizing: border-box;
+  max-height: 48vh;
+  padding: 0 28rpx;
 }
 
 .drawer-item {
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-  padding: 18rpx 0;
-  border-bottom: 2rpx solid #F2F2F7;
-  font-size: 26rpx;
-  color: #1C1C1E;
+  padding: 20rpx 0;
+  border-top: 1rpx solid #ececef;
+  color: #1c1c1e;
 }
 
 .drawer-name {
-  flex: 1;
-  min-width: 0;
-  overflow: hidden;
-  white-space: nowrap;
-  text-overflow: ellipsis;
+  font-size: 28rpx;
+  font-weight: 600;
+  overflow-wrap: anywhere;
 }
 
-.drawer-qty {
+.drawer-options {
+  flex-wrap: wrap;
+  margin-top: 8rpx;
   color: #636366;
+  font-size: 23rpx;
 }
 
-.drawer-price {
-  width: 140rpx;
-  text-align: right;
+.drawer-cut {
+  padding: 4rpx 12rpx;
+  border-radius: 10rpx;
+  background: #f1f1f5;
+  color: #414146;
+}
+
+.drawer-line-bottom {
+  margin-top: 8rpx;
+}
+
+.drawer-price, .drawer-total, .drawer-stepper {
   font-variant-numeric: tabular-nums;
 }
 
-.drawer-empty {
-  padding: 40rpx 0 20rpx;
-  text-align: center;
-  color: #8E8E93;
-  font-size: 24rpx;
+.drawer-price {
+  font-size: 27rpx;
+  font-weight: 600;
 }
+
+.drawer-stepper text {
+  min-width: 44rpx;
+  text-align: center;
+  font-size: 26rpx;
+}
+
+.drawer-tools button, .drawer-stepper button, .drawer-checkout {
+  margin: 0;
+  padding: 0;
+  font-family: inherit;
+}
+
+.drawer-tools button::after, .drawer-stepper button::after, .drawer-checkout::after {
+  border: 0;
+}
+
+.drawer-close, .drawer-stepper button {
+  width: 60rpx;
+  height: 60rpx;
+  line-height: 60rpx;
+  border-radius: 30rpx;
+  font-size: 32rpx;
+}
+
+.drawer-close, .drawer-minus {
+  background: #f1f1f5;
+  color: #1c1c1e;
+}
+
+.drawer-tools .drawer-clear {
+  padding: 0 12rpx;
+  color: #636366;
+  background: transparent;
+  font-size: 25rpx;
+}
+
+.drawer-plus, .drawer-checkout {
+  color: #fff;
+  background: #1c1c1e;
+}
+
+.drawer-footer {
+  padding: 16rpx 28rpx;
+  border-top: 1rpx solid #ececef;
+}
+
+.drawer-summary {
+  display: block;
+  color: #636366;
+  font-size: 22rpx;
+}
+
+.drawer-total {
+  font-size: 34rpx;
+  font-weight: 700;
+}
+
+.drawer-footer .drawer-checkout {
+  min-width: 220rpx;
+  padding: 0 24rpx;
+  border-radius: 20rpx;
+  line-height: 72rpx;
+  font-size: 28rpx;
+}
+
+.drawer-empty {
+  padding: 44rpx 0;
+  text-align: center;
+  color: #636366;
+  font-size: 26rpx;
+}
+
+.shop-title { margin-bottom: 24rpx; }
+.shop-top { gap: 0; }
+.fuwang.page, .fuwang .goods-panel, .fuwang .goods-list { background: #faf5eb; color: #321c13; }
+.fuwang .shop-header { padding: 0; background: #faf5eb; }
+.fuwang-menu-brand { display: block; width: 100%; }
+.fuwang .shop-top { display: flex; flex-direction: row; align-items: center; gap: 19rpx; min-height: 90rpx; padding: 0 22rpx; }
+.fuwang .mode-switch { display: flex; flex: none; background: transparent; padding: 0; border: 1rpx solid #e6d8c1; border-radius: 40rpx; }
+.fuwang .mode-option { padding: 0 19rpx; border-radius: 40rpx; color: #39271b; font-size: 24rpx; line-height: 52rpx; white-space: nowrap; }
+.fuwang .shop-distance { position: relative; flex: 1; min-width: 0; width: auto; gap: 5rpx; margin: 0; padding-left: 16rpx; border-left: 1rpx solid #d7c0a2; border-radius: 0; color: #321c13; font-size: 23rpx; font-weight: 650; white-space: nowrap; }
+.fuwang .shop-location-copy { flex-direction: column; align-items: flex-start; gap: 0; line-height: 29rpx; }
+.fuwang .shop-address { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+.fuwang .shop-distance-value { font-weight: 400; font-size: 19rpx; }
+@media (max-width: 360px) { .fuwang .mode-option { padding: 0 12rpx; } }
+.fuwang .menu-body { border-color: #ebdfcb; }
+.fuwang .cates { width: 174rpx; padding: 18rpx 0; background: #f6eddf; }
+.fuwang .cate { padding: 23rpx 12rpx 23rpx 26rpx; margin: 0 0 8rpx; border-radius: 0 14rpx 14rpx 0; color: #321c13; font-size: 26rpx; font-weight: 600; text-align: left; }
+.fuwang .cate.active { background: #faead1; color: #a11c11; box-shadow: inset 5rpx 0 #a11c11; }
+.fuwang .goods-list { padding: 14rpx 19rpx 110rpx 20rpx; }
+.fuwang .goods { min-height: 162rpx; gap: 15rpx; padding: 13rpx 0; border-bottom: 1rpx solid #eadfcc; }
+.fuwang .goods .pic { width: 205rpx; height: 158rpx; border-radius: 16rpx; }
+.fuwang .goods .info { align-self: stretch; display: flex; flex-direction: column; position: relative; padding-bottom: 47rpx; }
+.fuwang .gname { color: #321c13; font-size: 29rpx; font-weight: 750; margin-bottom: 3rpx; line-height: 1.25; }
+.fuwang .gdesc { margin: 0; color: #674c36; }
+.fuwang .price-row { position: absolute; bottom: 0; left: 0; gap: 2rpx; }
+.fuwang .mtag { background: transparent; padding: 0 2rpx; font-size: 14rpx; color: #765e4c; }
+.fuwang .mprice { font-size: 29rpx; line-height: 44rpx; letter-spacing: 0; }
+.fuwang .mprice-symbol { font-size: 22rpx; margin: 0 1rpx 0 0; }
+.fuwang .goods-bottom { position: absolute; bottom: 0; right: 0; margin: 0; }
+.fuwang .price-row { max-width: calc(100% - 100rpx); }
+.fuwang .qty-control { height: 44rpx; gap: 6rpx; color: #321c13; }
+.fuwang .qty-btn { width: 42rpx; height: 42rpx; border: 1.5rpx solid #775844; color: #52311f; background: transparent; font-size: 33rpx; }
+.fuwang .qty-num { min-width: 25rpx; }
+.fuwang .qty-btn.plus { border-color: #a11c11; }
+.fuwang .cart-bar, .fuwang .cart-drawer, .fuwang .drawer-footer { background: #faf5eb; }
+.fuwang .cart-bar { height: 112rpx; gap: 17rpx; padding: 0 23rpx; border-top: 1rpx solid #e7d9c5; }
+.fuwang .cart-icon { background: #a11c11; width: 82rpx; height: 82rpx; border-radius: 50%; justify-content: center; }
+.fuwang .cart-count { min-width: 33rpx; height: 33rpx; right: -8rpx; top: -11rpx; border: 2rpx solid #faf5eb; }
+.fuwang .cart-total { font-size: 39rpx; font-weight: 750; }
+.fuwang .checkout-btn { height: 72rpx; min-width: 224rpx; border-radius: 40rpx; }
+.fuwang .checkout-btn.is-off { background: #725c51; }
+.fuwang .mprice, .fuwang .cart-total, .fuwang .drawer-total { color: #a11c11; }
+.fuwang .mode-option.active, .fuwang .qty-btn.plus, .fuwang .checkout-btn:not(.is-off), .fuwang .drawer-footer .drawer-checkout, .fuwang .drawer-plus, .fuwang .cart-count { background: #a11c11; color: #fff8e7; }
+.fuwang-menu-notice { padding: 20rpx 0; color: #674c36; font-size: 22rpx; }
+
+.store-location-row { display: flex; align-items: center; gap: 12rpx; margin-top: 14rpx; min-width: 0; }
+.store-location-row .shop-distance { flex: 1; min-width: 0; width: auto; margin: 0; }
+.store-switch { flex: none; margin: 0; padding: 0 12rpx; background: #f2f2f3; color: #474747; font-size: 20rpx; line-height: 40rpx; }
+.store-switch::after { border: 0; }
+.fuwang .store-location-row { flex: 1; margin-top: 0; gap: 7rpx; }
+.fuwang .store-switch { background: #f3e7d3; color: #603822; }
+
+.shop-title { display: flex; align-items: center; justify-content: space-between; gap: 8rpx; }
+.shop-title-store { display: flex; align-items: center; gap: 5rpx; min-width: 0; margin: 0; padding: 0; background: transparent; color: inherit; text-align: left; line-height: 1.35; }
+.shop-title-store::after { border: 0; }
+.shop-title-store .name { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.store-name { flex: none; font-size: 22rpx; font-weight: 600; white-space: nowrap; }
+.fuwang .shop-title { padding: 10rpx 22rpx 0; margin-bottom: 0; }

@@ -1,0 +1,111 @@
+<template name="paymentButtons">
+    <button class="outline-button" bindtap="onCancel" loading="{{canceling}}"
+      disabled="{{paying || checkingPayment || canceling || expired}}">取消订单</button>
+    <button class="primary-button pay-button" bindtap="onPay" loading="{{paying}}"
+      disabled="{{paying || checkingPayment || canceling || expired}}">{{checkingPayment ? '确认付款中' : (expired ? '付款已超时' : (fuwang ? '去支付' : '去支付 ¥' + order.total))}}</button>
+</template>
+<page-meta page-style="{{fuwang ? 'background: #fbf4e8; color: #302217;' : ''}}" />
+<view class="{{fuwang ? 'fuwang fuwang-detail' : ''}}">
+<jxc-titlebar title="订单详情" style-mode="{{fuwang ? (order.unpaid ? 'brand' : 'paper') : 'classic-warm'}}" fallback="/pages/orders/index" />
+<view wx:if="{{loading && !order}}" class="detail-state">正在加载订单详情…</view>
+<view wx:elif="{{error}}" class="detail-state">
+  <view>{{error}}</view>
+  <button class="outline-button retry" bindtap="load">重新加载</button>
+</view>
+<view wx:elif="{{order}}" class="detail">
+  <view wx:if="{{fuwang && order.unpaid}}" class="fuwang-detail-title">订单详情</view>
+  <image wx:if="{{fuwang && order.pickupCode}}" class="paid-storefront" src="/images/fuwang/pickup-plaque.webp" mode="widthFix" aria-label="津乡厨" />
+  <view class="status-hero {{order.unpaid ? 'is-unpaid' : (order.pickupCode ? 'is-pickup' : '')}}">
+    <view class="status-copy">
+      <view wx:if="{{order.modeLabel && !(fuwang && (order.unpaid || order.pickupCode))}}" class="mode">{{order.modeLabel}}</view>
+      <view class="status-title"><view wx:if="{{fuwang && order.unpaid}}" class="payment-clock" aria-hidden="true" />{{order.status}}</view>
+      <view wx:if="{{order.unpaid}}" class="status-note">
+        <text wx:if="{{checkingPayment}}">正在确认付款结果，请稍候…</text>
+        <text wx:elif="{{expired}}">付款时间已到，正在确认订单状态…</text>
+        <text wx:elif="{{countdown}}">请在 <text class="payment-countdown">{{countdown}}</text> 内完成付款，超时订单将取消。</text>
+        <text wx:else>请尽快完成付款。</text>
+      </view>
+      <view wx:elif="{{order.note}}" class="status-note">{{order.note}}</view>
+    </view>
+    <image wx:if="{{!fuwang || !order.unpaid}}" class="chef" src="{{fuwang && order.pickupCode ? '/images/fuwang/service-chef.webp' : '/images/jxc-little-chef.webp'}}" mode="aspectFit" aria-label="津乡厨小厨师" />
+  </view>
+
+  <view class="detail-content {{order.unpaid ? 'unpaid-content' : ''}}">
+    <view wx:if="{{order.pickupCode}}" class="panel pickup">
+      <view wx:if="{{!fuwang}}">{{order.pickupHint}}</view>
+      <view wx:if="{{fuwang}}" class="pickup-label">取餐码</view>
+      <view class="pickup-code">{{order.pickupCode}}</view>
+      <view class="muted">{{fuwang ? (order.pickupHint || '到店出示给店员') : '取餐码'}}</view>
+    </view>
+
+    <view class="panel receipt">
+      <button wx:if="{{fuwang}}" class="destination destination-store" bindtap="openStoreLocation">
+        <van-icon name="shop-o" size="35rpx" />
+        <text>{{order.shopName}}</text>
+        <van-icon name="arrow" size="26rpx" />
+      </button>
+      <view wx:else class="destination">
+        <view class="panel-title">{{order.destinationName}}</view>
+        <view wx:if="{{order.destinationAddress}}" class="muted">{{order.destinationAddress}}</view>
+      </view>
+      <view wx:for="{{order.lines}}" wx:key="id" class="goods">
+        <image class="goods-image" src="{{item.image}}" mode="aspectFill" data-index="{{index}}" binderror="onImageError" />
+        <view class="goods-copy">
+          <view class="goods-name">{{item.name}}</view>
+          <view wx:if="{{item.spec || fuwang}}" class="muted">{{item.spec}}<text wx:if="{{fuwang}}"> ×{{item.quantity}}</text></view>
+        </view>
+        <view class="goods-amount">
+          <view>¥{{item.price}}</view>
+          <view wx:if="{{!fuwang}}" class="muted">×{{item.quantity}}</view>
+        </view>
+      </view>
+      <view class="receipt-summary">
+        <view wx:if="{{!fuwang && (order.showFreight || order.coupon)}}" class="summary-row muted"><text>商品金额</text><text>¥{{order.goodsTotal}}</text></view>
+        <view wx:if="{{!fuwang && order.showFreight}}" class="summary-row muted"><text>配送费</text><text>¥{{order.freight}}</text></view>
+        <view wx:if="{{!fuwang && order.coupon}}" class="summary-row muted"><text>优惠</text><text>−¥{{order.coupon}}</text></view>
+        <view class="summary-row receipt-total">
+          <text>{{fuwang ? order.totalLabel : '共 ' + order.quantity + ' 件商品'}}</text>
+          <text><text wx:if="{{!fuwang}}">{{order.totalLabel}} </text><text class="total-price">¥{{order.total}}</text></text>
+        </view>
+      </view>
+      <view wx:if="{{fuwang && order.unpaid}}" class="payment-inline payment-footer">
+        <template is="paymentButtons" data="{{order, paying, checkingPayment, canceling, expired, fuwang}}" />
+      </view>
+    </view>
+
+
+    <view class="panel order-meta">
+      <view class="panel-title order-meta-title"><van-icon wx:if="{{fuwang}}" name="orders-o" size="32rpx" />订单信息</view>
+      <view class="meta-row"><text>订单号</text><text selectable>{{order.orderSn}}</text><button wx:if="{{fuwang && order.orderSn}}" class="meta-copy" bindtap="copyOrder">复制</button></view>
+      <view wx:if="{{order.createdAt}}" class="meta-row"><text>下单时间</text><text>{{order.createdAt}}</text></view>
+      <view wx:if="{{fuwang && order.modeLabel}}" class="meta-row"><text>订单类型</text><text>{{order.modeLabel}}</text></view>
+      <view wx:if="{{fuwang && order.destinationAddress}}" class="meta-row"><text>{{order.showFreight ? '收货地址' : '取餐门店'}}</text><text>{{order.showFreight ? order.destinationAddress : order.destinationName}}</text></view>
+      <view wx:if="{{fuwang && order.pickupCode && order.shopHours}}" class="meta-row"><text>营业时间</text><text>{{order.shopHours}}</text></view>
+      <view wx:if="{{order.mobile}}" class="meta-row"><text>联系电话</text><text>{{order.mobile}}</text></view>
+      <block wx:if="{{fuwang && order.unpaid && (order.showFreight || order.coupon)}}">
+        <view class="meta-row meta-fee"><text>商品金额</text><text>¥{{order.goodsTotal}}</text></view>
+        <view wx:if="{{order.showFreight}}" class="meta-row meta-fee"><text>配送费</text><text>¥{{order.freight}}</text></view>
+        <view wx:if="{{order.coupon}}" class="meta-row meta-fee"><text>优惠</text><text>−¥{{order.coupon}}</text></view>
+        <view class="meta-row meta-fee meta-charge"><text>应付金额</text><text>¥{{order.total}}</text></view>
+      </block>
+      <view wx:if="{{order.message}}" class="meta-row"><text>订单备注</text><text>{{order.message}}</text></view>
+    </view>
+  </view>
+
+  <view wx:if="{{order.unpaid && !fuwang}}" class="detail-footer payment-footer">
+    <template is="paymentButtons" data="{{order, paying, checkingPayment, canceling, expired}}" />
+  </view>
+  <view wx:elif="{{fuwang && !order.unpaid && (order.canContactShop || order.canConfirmPickup || order.canConfirmDelivery)}}" class="detail-footer fulfillment-footer">
+    <button wx:if="{{order.canContactShop}}" class="outline-button" bindtap="onContactShop">联系商家</button>
+    <button wx:if="{{order.canConfirmPickup || order.canConfirmDelivery}}" class="primary-button" bindtap="onConfirmFulfillment"
+      loading="{{confirming}}" disabled="{{confirming}}">{{order.canConfirmDelivery ? '确认送达' : '确认取餐'}}</button>
+    <button wx:elif="{{order.lines.length && !order.pickupCode}}" class="primary-button" bindtap="onReorder"
+      loading="{{reordering}}" disabled="{{reordering}}">再来一单</button>
+  </view>
+  <view wx:elif="{{!order.unpaid}}" class="detail-footer">
+    <button wx:if="{{order.orderSn}}" class="outline-button" bindtap="copyOrder">复制订单号</button>
+    <button wx:if="{{order.lines.length}}" class="primary-button" bindtap="onReorder"
+      loading="{{reordering}}" disabled="{{reordering}}">再来一单</button>
+  </view>
+</view>
+</view>

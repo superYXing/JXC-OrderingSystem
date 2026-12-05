@@ -2,8 +2,17 @@ import { createRouter, createWebHashHistory } from 'vue-router'
 import store from '@/store'
 import Layout from '@/layout/index.vue'
 
-/** 主导航只保留原型里的四类：订单 / 商品 / 会员 / 门店设置。 */
+export const defaultMerchantRoute = import.meta.env.MODE === 'android' ? '/orders' : '/dashboard'
+
+export const dashboardRoute = {
+  path: 'dashboard',
+  name: 'Dashboard',
+  component: () => import('@/views/Dashboard.vue'),
+  meta: { title: '数据看板', icon: 'el-icon-data-analysis', perm: 'GET /admin/stat/order' }
+}
+
 export const menuRoutes = [
+  dashboardRoute,
   {
     path: 'orders',
     name: 'Orders',
@@ -35,10 +44,10 @@ const routes = [
   {
     path: '/',
     component: Layout,
-    redirect: '/orders',
+    redirect: defaultMerchantRoute,
     children: menuRoutes
   },
-  { path: '/:pathMatch(.*)*', redirect: '/orders' }
+  { path: '/:pathMatch(.*)*', redirect: defaultMerchantRoute }
 ]
 
 const router = createRouter({

@@ -6,6 +6,7 @@ import org.junit.jupiter.api.Test;
 import org.linlinjava.litemall.core.jxc.JxcFulfillmentService;
 import org.linlinjava.litemall.core.jxc.JxcOrderSubmitService;
 import org.linlinjava.litemall.core.jxc.JxcPayService;
+import org.linlinjava.litemall.core.jxc.JxcPrintPolicy;
 import org.linlinjava.litemall.core.jxc.jobs.OutboxWorker;
 import org.linlinjava.litemall.wx.Application;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -15,11 +16,14 @@ import org.springframework.jdbc.core.JdbcTemplate;
 
 import java.math.BigDecimal;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.time.ZoneOffset;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.concurrent.CyclicBarrier;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -61,6 +65,8 @@ public class JxcFulfillmentO3IntegrationTest {
     @Autowired
     private JxcFulfillmentService fulfillmentService;
     @Autowired
+    private JxcPrintPolicy printPolicy;
+    @Autowired
     private org.linlinjava.litemall.db.dao.JxcOutboxTaskMapper outboxTaskMapper;
     @Autowired
     private org.linlinjava.litemall.core.jxc.print.PrintGateway printGateway;
@@ -77,6 +83,8 @@ public class JxcFulfillmentO3IntegrationTest {
     private int addressA;
     private int goodsId;
     private int productId;
+    private final List<LocalDate> numberingDays = new ArrayList<>();
+    private static final LocalDateTime ISSUE_TIME = LocalDateTime.of(2096, 8, 7, 23, 59);
 
     @BeforeEach
     public void prepare() {
@@ -85,6 +93,8 @@ public class JxcFulfillmentO3IntegrationTest {
         assertTrue(url.contains("127.0.0.1:13306"), "只允许本地隔离库，实际 " + url);
         submitService.setClock(fixedClock(BASE));
         payService.setClock(fixedClock(BASE));
+        fulfillmentService.setClock(fixedClock(ISSUE_TIME));
+        numberingDays.add(ISSUE_TIME.toLocalDate());
         // worker 在测试属性里被禁用（避免后台调度干扰），这里手动构造一个供直接调用
         outboxWorker = new OutboxWorker();
         org.springframework.test.util.ReflectionTestUtils.setField(outboxWorker, "outboxTaskMapper", outboxTaskMapper);
@@ -111,6 +121,10 @@ public class JxcFulfillmentO3IntegrationTest {
             runQuietly("delete from litemall_address where user_id = ?", uid);
             runQuietly("delete from litemall_user where id = ?", uid);
         }
+        for (LocalDate date : numberingDays) {
+            jdbcTemplate.update("delete from jxc_pickup_day_sequence where pickup_date = ?", date);
+        }
+        fulfillmentService.setClock(Clock.system(ZONE));
         if (goodsId > 0) {
             runQuietly("delete from litemall_goods_product where goods_id = ?", goodsId);
             runQuietly("delete from litemall_goods where id = ?", goodsId);
@@ -134,7 +148,7 @@ public class JxcFulfillmentO3IntegrationTest {
         assertEquals("ACCEPTED", resp.get("state"));
         String code = (String) resp.get("pickupCode");
         assertNotNull(code);
-        assertEquals(6, code.length(), "自取码必须 6 位");
+        assertEquals("070001", code);
         assertEquals(Boolean.FALSE, resp.get("alreadyAccepted"));
 
         // 打印任务恰好一条且 PENDING
@@ -273,7 +287,7 @@ public class JxcFulfillmentO3IntegrationTest {
         assertTrue(!ticket.contains("13800000000"));
         assertTrue(ticket.indexOf("备注 分开装") > 0 && ticket.indexOf("备注 分开装") < ticket.indexOf("商品 / 规格"));
         assertTrue(ticket.contains("测试单") && ticket.contains("模拟实付"));
-        assertTrue(ticket.contains("谢谢惠顾") && ticket.contains("门店电话 18526170272"));
+        assertTrue(ticket.contains("谢谢惠顾") && ticket.contains("门店电话 13211198988"));
 
         assertEquals(1, outboxWorker.processOnce(), "worker 应处理 1 条任务");
         Map<String, Object> task = jdbcTemplate.queryForMap(
@@ -347,11 +361,81 @@ public class JxcFulfillmentO3IntegrationTest {
         assertEquals(9022, errno(asMap(fulfillmentService.accept(unpaidOrderId, "admin:admin123", "req-y"))));
     }
 
+    @Test
+    void pickupSequenceIsUniqueAcrossConcurrentOrdersAndResetsAtShanghaiMidnight() throws Exception {
+        int first = paidOrderId("same-day-first");
+        int second = paidOrderIdWithCurrentGoods("same-day-second");
+        int nextDay = paidOrderIdWithCurrentGoods("next-day");
+        var barrier = new CyclicBarrier(2);
+        try (var workers = Executors.newFixedThreadPool(2)) {
+            var a = workers.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                return (String) ok(fulfillmentService.accept(first, "admin:shop", "seq-first")).get("pickupCode");
+            });
+            var b = workers.submit(() -> {
+                barrier.await(10, TimeUnit.SECONDS);
+                return (String) ok(fulfillmentService.accept(second, "admin:shop", "seq-second")).get("pickupCode");
+            });
+            assertEquals(Set.of("070001", "070002"), Set.of(a.get(15, TimeUnit.SECONDS), b.get(15, TimeUnit.SECONDS)));
+            LocalDateTime next = ISSUE_TIME.plusMinutes(1);
+            numberingDays.add(next.toLocalDate());
+            fulfillmentService.setClock(Clock.fixed(next.atZone(ZONE).toInstant(), ZoneOffset.UTC));
+            assertEquals("080001", ok(fulfillmentService.accept(nextDay, "admin:shop", "seq-next")).get("pickupCode"));
+            assertEquals(a.get(), ok(fulfillmentService.accept(first, "admin:shop", "seq-replay")).get("pickupCode"));
+        }
+    }
+
+    @Test
+    void lastSequenceIs9999AndLegacyCodeIsNotReused() {
+        int legacy = paidOrderId("legacy-code");
+        int last = paidOrderIdWithCurrentGoods("last-code");
+        int full = paidOrderIdWithCurrentGoods("full-day");
+        ok(fulfillmentService.accept(legacy, "admin:shop", "legacy-fixture"));
+        jdbcTemplate.update("delete from jxc_order_pickup_code where order_id = ?", legacy);
+        jdbcTemplate.update("update jxc_pickup_day_sequence set last_number = 0 where pickup_date = ?", ISSUE_TIME.toLocalDate());
+
+        int second = paidOrderIdWithCurrentGoods("skip-legacy");
+        assertEquals("070002", ok(fulfillmentService.accept(second, "admin:shop", "skip-legacy")).get("pickupCode"));
+        jdbcTemplate.update("update jxc_pickup_day_sequence set last_number = 9998 where pickup_date = ?", ISSUE_TIME.toLocalDate());
+        assertEquals("079999", ok(fulfillmentService.accept(last, "admin:shop", "last-code")).get("pickupCode"));
+        assertEquals(9022, errno(asMap(fulfillmentService.accept(full, "admin:shop", "no-code"))));
+        assertEquals(0, jdbcTemplate.queryForObject(
+                "select count(*) from jxc_order_pickup_code where order_id = ?", Integer.class, full));
+    }
+
+    @Test
+    void paymentPrintUsesSameCodeAsAcceptedOrderAndReprint() {
+        String saved = printPolicy.trigger();
+        LocalDateTime paidAt = ISSUE_TIME.minusDays(1).withHour(10).withMinute(0);
+        numberingDays.add(paidAt.toLocalDate());
+        submitService.setClock(fixedClock(paidAt));
+        payService.setClock(fixedClock(paidAt));
+        try {
+            printPolicy.save(JxcPrintPolicy.TRIGGER_PAY);
+            int order = paidOrderId("pay-print");
+            var task = outboxTaskMapper.selectLatestPrint(order);
+            String code = jdbcTemplate.queryForObject("select pickup_code from jxc_order_pickup_code where order_id = ?",
+                    String.class, order);
+            assertNotNull(code);
+            assertEquals("060001", code);
+            assertTrue(receiptRenderer.render(task).matches("(?s).*取餐码\s*\n\s*" + code + ".*"));
+            assertEquals(code, ok(fulfillmentService.accept(order, "admin:shop", "pay-print")).get("pickupCode"));
+            task.setTaskType("PRINT:REPRINT");
+            assertTrue(receiptRenderer.render(task).matches("(?s).*取餐码\s*\n\s*" + code + ".*"));
+        } finally {
+            printPolicy.save(saved);
+        }
+    }
+
     // ------------------------------------------------- 工具
 
     /** 下单并模拟付款成功，返回订单 id。 */
     private int paidOrderId(String tag) {
         createGoodsAndSku(50);
+        return paidOrderIdWithCurrentGoods(tag);
+    }
+
+    private int paidOrderIdWithCurrentGoods(String tag) {
         int cartId = addCartFor(userA, 1);
         Map<String, Object> order = ok(submitService.submit(userA, body("k-" + RUN_ID + "-" + tag, cartId)));
         int orderId = ((Number) order.get("orderId")).intValue();

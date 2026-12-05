@@ -1,153 +1,138 @@
+const { syncTheme } = require('../../utils/jxc-theme')
 const api = require('../../utils/jxc-api')
-const CONFIG = require('../../config.js')
+const { localizePreviewMedia } = require('../../utils/jxc-media')
+
+const DEFAULT_NICKNAME = '微信用户'
+const MAX_AVATAR_BYTES = 512 * 1024
 
 const STATUS_TEXT = {
-  NORMAL: '普通会员',
+  NORMAL: '会员权益待同步',
   ACTIVE: '有效会员',
   DISABLED: '已停用',
   EXPIRED: '已到期'
 }
 
-/** 会员卡右侧提示语：不同状态下点击后的动作不同。 */
-const ACTION_TEXT = {
-  NORMAL: '会员激活',
-  ACTIVE: '已享 88 折',
-  DISABLED: '联系店家',
-  EXPIRED: '联系店家'
-}
-
 Page({
   data: {
-    shop: CONFIG.shop,
-    loaded: false,
-    needLogin: false,
+    fuwang: false,
     error: '',
-    status: 'NORMAL',
-    statusText: '普通会员',
-    actionText: '会员激活',
+    statusText: '正在加载会员信息',
     member: false,
-    discountRate: '',
     expiresOn: '',
-    nickname: '微信用户',
-    modalVisible: false,
-    code: '',
-    codeError: '',
-    submitting: false
+    nickname: DEFAULT_NICKNAME,
+    avatarUrl: '',
+    draftAvatar: '',
+    editingProfile: false,
+    savingProfile: false,
+    profileError: ''
   },
 
   onShow() {
-    wx.nextTick(() => this.loadProfile())
+    syncTheme(this, wx, { tab: true, native: true, lightNavigation: true, title: ['我的', '个人中心'], classic: '#F7F7F7' })
+    this.loadProfile()
+    this.loadIdentity()
   },
 
   loadProfile() {
-    api.get('/wx/member/profile')
+    return api.get('/wx/member/profile')
       .then((res) => {
         if (res.errno === 501) {
           this.setData({
             error: '',
-            loaded: true,
-            needLogin: true,
-            status: 'NORMAL',
             statusText: '未登录',
-            actionText: '登录后查看',
             member: false,
-            discountRate: '',
             expiresOn: ''
           })
           return
         }
         if (res.errno !== 0) {
-          this.setData({ loaded: true, error: res.errmsg || '会员信息加载失败' })
+          this.setData({ error: res.errmsg || '会员信息加载失败' })
           return
         }
         const p = res.data || {}
         const status = p.status || 'NORMAL'
         this.setData({
-          loaded: true,
-          needLogin: false,
           error: '',
-          status,
           statusText: STATUS_TEXT[status] || '会员状态未知',
-          actionText: ACTION_TEXT[status] || '会员激活',
           member: !!p.member,
-          discountRate: p.discountRate ? String(p.discountRate) : '',
           expiresOn: p.expiresOn || ''
         })
       })
       .catch(() => {
-        this.setData({ loaded: true, error: '连不上后端，请确认服务已启动' })
+        this.setData({ error: '连不上后端，请确认服务已启动' })
       })
   },
 
-  // ------------------------------------------------------------------ 会员激活弹窗
-
-  openActivate() {
-    if (this.data.member) {
-      wx.showToast({ title: '已是会员，无需重复激活', icon: 'none' })
-      return
+  async loadIdentity() {
+    const revision = this.profileRevision
+    try {
+      const res = await api.get('/wx/user/profile')
+      if (res.errno === 0 && this.profileRevision === revision) this.showIdentity(res.data)
+    } catch (_) {
+      // A network error must not prevent access to orders or addresses.
     }
-    if (this.data.needLogin) {
-      wx.showToast({ title: '请先在小程序内登录', icon: 'none' })
-      return
-    }
-    if (this.data.status === 'DISABLED' || this.data.status === 'EXPIRED') {
-      wx.showModal({
-        title: '无法自助恢复',
-        content: '会员已停用或已到期，请联系店家处理',
-        showCancel: false
-      })
-      return
-    }
-    this.setData({ modalVisible: true, code: '', codeError: '' })
   },
 
-  closeActivate() {
-    this.setData({ modalVisible: false, submitting: false })
+  showIdentity(profile) {
+    const avatarUrl = profile.avatarUrl || ''
+    this.setData({ nickname: profile.nickName || DEFAULT_NICKNAME, avatarUrl })
+    if (avatarUrl) {
+      localizePreviewMedia(avatarUrl, api.baseUrl()).then(path => {
+        if (this.data.avatarUrl === avatarUrl && path) this.setData({ avatarUrl: path })
+      }).catch(() => {})
+    }
   },
 
-  onCodeInput(e) {
-    // Vant field 的 change 事件 detail 直接是输入值；原生 input 才是 { value }
-    const detail = e.detail
-    const value = typeof detail === 'string' ? detail : ((detail && detail.value) || '')
-    this.setData({ code: value, codeError: '' })
+  openProfileEditor() {
+    this.setData({ editingProfile: true, draftAvatar: '', profileError: '' })
   },
 
-  activate() {
-    const code = (this.data.code || '').trim()
-    if (!code) {
-      this.setData({ codeError: '请输入激活码' })
+  closeProfileEditor() {
+    if (!this.data.savingProfile) this.setData({ editingProfile: false, draftAvatar: '', profileError: '' })
+  },
+
+  onChooseAvatar(event) {
+    const avatar = event.detail.avatarUrl
+    if (avatar) this.setData({ draftAvatar: avatar, profileError: '' })
+  },
+
+  async saveIdentity(event) {
+    if (this.data.savingProfile) return
+    const nickName = String(event.detail.value.nickname || '').trim()
+    if (!nickName) {
+      this.setData({ profileError: '请选择或填写昵称' })
       return
     }
-    if (this.data.submitting) return
 
-    this.setData({ submitting: true })
-    const requestId = 'mini-' + Date.now() + '-' + Math.floor(Math.random() * 100000)
-    api.post('/wx/member/activate', { activationCode: code, requestId })
-      .then((res) => {
-        this.setData({ submitting: false })
-        if (res.errno === 0) {
-          this.setData({ modalVisible: false })
-          wx.showToast({ title: '会员已开通', icon: 'success' })
-          this.loadProfile()
-          return
+    this.setData({ savingProfile: true, profileError: '' })
+    try {
+      const data = { nickName }
+      if (this.data.draftAvatar) {
+        const fs = wx.getFileSystemManager()
+        const path = this.data.draftAvatar
+        if (fs.statSync(path).size > MAX_AVATAR_BYTES) {
+          throw new Error('头像超过 512 KB，请选择较小的图片')
         }
-        if (res.errno === 9001) {
-          this.setData({ codeError: '会员已停用或已到期，请联系店家' })
-          return
-        }
-        if (res.errno === 9002) {
-          this.setData({ codeError: '激活码不正确' })
-          return
-        }
-        if (res.errno === 501) {
-          this.setData({ codeError: '请先在小程序内登录' })
-          return
-        }
-        this.setData({ codeError: res.errmsg || '激活失败' })
-      })
-      .catch(() => {
-        this.setData({ submitting: false, codeError: '连不上后端' })
-      })
+        data.avatarBase64 = await new Promise((resolve, reject) => {
+          fs.readFile({ filePath: path, encoding: 'base64',
+            success: result => resolve(result.data), fail: reject })
+        })
+      }
+      const res = await api.post('/wx/user/profile', data)
+      if (res.errno !== 0) throw new Error(res.errmsg || '保存失败')
+      this.profileRevision = (this.profileRevision || 0) + 1
+      this.showIdentity(res.data)
+      this.setData({ editingProfile: false, draftAvatar: '' })
+      wx.showToast({ title: '已保存', icon: 'success' })
+    } catch (error) {
+      this.setData({ profileError: error.message || '保存失败，请重试' })
+    } finally {
+      this.setData({ savingProfile: false })
+    }
+  },
+
+  onAvatarError(event) {
+    if (this.data.avatarUrl === event.currentTarget.dataset.url) this.setData({ avatarUrl: '' })
   },
 
   // ------------------------------------------------------------------ 功能入口
@@ -161,11 +146,6 @@ Page({
   },
 
   onService() {
-    wx.showModal({
-      title: '联系门店',
-      content: CONFIG.shop.name + '\n' + CONFIG.shop.address + '\n营业 ' + CONFIG.shop.hours,
-      showCancel: false,
-      confirmText: '知道了'
-    })
+    wx.navigateTo({ url: '/pages/service/index' })
   }
 })

@@ -1,27 +1,34 @@
-<view class="page {{!form && !loading && !error ? 'has-bottom-bar' : ''}}">
+<page-meta page-style="{{fuwang ? 'background: #fbf4e8; color: #302217;' : ''}}" />
+<jxc-titlebar title="{{mode === 'select' || (fuwang && form) ? '选择收货地址' : '我的地址'}}"
+  style-mode="{{fuwang ? 'paper' : 'classic-white'}}" fallback="/pages/mine/index" />
+<view class="page {{!form && !loading && !error ? 'has-bottom-bar' : ''}} {{fuwang ? 'fuwang' : ''}}">
+  <image wx:if="{{fuwang}}" class="address-storefront" src="/images/fuwang/storefront-address.webp" mode="widthFix" aria-label="津乡厨门店" />
   <view wx:if="{{form}}" class="form">
-    <view class="section-title">粘贴识别（可选）</view>
-    <view class="card form-group">
-      <textarea class="paste-area" placeholder="粘贴收货人姓名、手机号和收货地址" value="{{pasteText}}" bindinput="onPasteInput" maxlength="500" auto-height />
+    <view wx:if="{{!fuwang}}" class="section-title">粘贴识别（可选）</view>
+    <view class="card form-group paste-group">
+      <textarea class="paste-area" placeholder="{{fuwang ? '粘贴收货地址，自动识别省市区、详细地址' : '粘贴收货人姓名、手机号和收货地址'}}" value="{{pasteText}}" bindinput="onPasteInput" maxlength="500" auto-height />
       <button size="mini" bindtap="recognize" loading="{{parsing}}" disabled="{{parsing}}">识别</button>
     </view>
 
-    <view class="section-title">地图选址（可选）</view>
+    <view wx:if="{{!fuwang}}" class="section-title">地图选址（可选）</view>
     <view class="card form-group">
       <block wx:if="{{form.latitude == null}}">
         <view class="field choose-location" bindtap="chooseLocation">
-          选择地图位置 <text class="chevron">›</text>
+          <view class="choose-location-title"><van-icon wx:if="{{fuwang}}" name="location-o" size="33rpx" />选择地图位置</view><text class="chevron">›</text>
         </view>
       </block>
       <block wx:else>
         <view class="location-box">
           <view class="location-name">{{form.locationName}}</view>
           <view class="location-addr">{{form.locationAddress}}</view>
-          <button size="mini" bindtap="clearLocation">清除</button>
+          <view>
+            <button size="mini" bindtap="chooseLocation">修改位置</button>
+            <button size="mini" bindtap="clearLocation">清除</button>
+          </view>
         </view>
         <view wx:if="{{locationDirty}}" class="dirty-tip">地址已修改，保存时请确认是否保留选点</view>
       </block></view>
-    <view class="section-title">收货信息</view>
+    <view wx:if="{{!fuwang}}" class="section-title">收货信息</view>
     <view class="card form-group">
       <view class="field">
         <text class="field-label">收货人</text>
@@ -49,11 +56,14 @@
     </view>
     <view class="card form-group">
       <view class="field">
-        设为默认地址 <switch checked="{{form.isDefault}}" bindchange="setDefault" color="#1c1c1e" />
+        设为默认地址 <switch checked="{{form.isDefault}}" bindchange="setDefault" color="{{fuwang ? '#a52217' : '#1c1c1e'}}" />
       </view>
     </view>
+    <button wx:if="{{fuwang && form.id}}" class="address-delete" size="mini" data-id="{{form.id}}" bindtap="remove" disabled="{{saving}}">删除地址</button>
+    <view class="address-form-actions">
     <button class="primary" bindtap="save" loading="{{saving}}" disabled="{{saving}}">保存地址</button>
     <button class="secondary" bindtap="cancel" disabled="{{saving}}">取消</button>
+    </view>
   </view>
   <view wx:elif="{{loading}}" class="state">正在读取地址…</view>
   <system-error wx:elif="{{error}}" bind:retry="load" />
@@ -69,11 +79,16 @@
     >
       <view class="contact">
         <text class="name">{{item.name}}</text>
-        <text>{{item.tel}}</text>
+        <text>{{fuwang ? item.maskedTel : item.tel}}</text>
         <text wx:if="{{item.isDefault}}" class="default-label">默认</text>
+        <button wx:if="{{fuwang}}" class="address-edit" size="mini" data-index="{{index}}" catchtap="edit" disabled="{{saving}}">编辑</button>
       </view>
-      <view class="details">{{item.province}}{{item.city && item.city !== item.province ? ' ' + item.city : ''}} {{item.county}} {{item.addressDetail}}</view>
-      <view class="card-foot">
+      <view class="details">
+        <van-icon wx:if="{{fuwang}}" class="address-pin" name="location-o" size="27rpx" />
+        <text>{{item.province}}{{item.city && item.city !== item.province ? ' ' + item.city : ''}} {{item.county}} {{item.addressDetail}}</text>
+        <view wx:if="{{fuwang}}" class="address-indicator {{item.isDefault ? 'default' : ''}}" aria-hidden="true" />
+      </view>
+      <view wx:if="{{!fuwang}}" class="card-foot">
         <text class="map-status">{{item.latitude == null ? '未选地图点' : '已选地图点'}}</text>
         <view class="card-actions" catchtap="noopBlock">
           <button size="mini" data-index="{{index}}" bindtap="edit" disabled="{{saving}}">编辑</button>
@@ -83,6 +98,7 @@
     </view>
     <view wx:if="{{!addresses.length}}" class="state">暂无收货地址</view>
     <view class="bottom-bar">
+      <button class="secondary" bindtap="importWechatAddress" disabled="{{saving}}">{{fuwang ? '微信导入' : '从微信导入'}}</button>
       <button class="primary" bindtap="add" disabled="{{saving}}">新增地址</button>
     </view>
   </block>

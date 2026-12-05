@@ -104,13 +104,17 @@ public class JxcCustomerOrderController {
         // 顾客 actions[] 白名单：待付款不能提示取餐；退款受理不显示到账；已取货只联系商家
         List<String> actions = new ArrayList<>();
         short status = order.getOrderStatus() == null ? 0 : order.getOrderStatus();
+        boolean pendingReview = orders.isRefundReviewPending(orderId);
+        data.put("refundReviewPending", pendingReview);
         if (status == 101) {
             actions.add("PAY");
             actions.add("CANCEL");
         } else if (status == 201) {
-            if (!orders.isRefundReviewPending(orderId)) actions.add("CANCEL");
-            if (fulfillment != null && "PICKUP".equals(fulfillment.getMode()) && "READY".equals(fulfillment.getState())) {
-                actions.add("PICKUP_COMPLETE");
+            if (!pendingReview) actions.add("CANCEL");
+            actions.add("CONTACT_MERCHANT");
+            if (fulfillment != null && "READY".equals(fulfillment.getState())) {
+                if ("DELIVERY".equals(fulfillment.getMode())) actions.add("DELIVERY_COMPLETE");
+                else if (!pendingReview) actions.add("PICKUP_COMPLETE");
             }
         } else if (status == 202) {
             actions.add("REFUND_REVIEWING");

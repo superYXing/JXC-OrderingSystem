@@ -1,0 +1,11 @@
+{
+  "navigationBarTitleText": "订单详情",
+  "navigationBarBackgroundColor": "#F8E8DA",
+  "navigationBarTextStyle": "black",
+  "backgroundColor": "#F7F4EF",
+  "navigationStyle": "custom",
+  "usingComponents": {
+    "jxc-titlebar": "/components/jxc-titlebar/index",
+    "van-icon": "@vant/weapp/icon/index"
+  }
+}

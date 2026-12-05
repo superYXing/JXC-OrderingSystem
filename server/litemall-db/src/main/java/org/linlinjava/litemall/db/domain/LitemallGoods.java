@@ -102,6 +102,7 @@ public class LitemallGoods {
      * @mbg.generated
      */
     private Boolean isOnSale;
+    private Boolean cutEnabled;
 
     /**
      *
@@ -401,6 +402,14 @@ public class LitemallGoods {
      */
     public void setBrief(String brief) {
         this.brief = brief;
+    }
+
+    public Boolean getCutEnabled() {
+        return cutEnabled;
+    }
+
+    public void setCutEnabled(Boolean cutEnabled) {
+        this.cutEnabled = cutEnabled;
     }
 
     /**
@@ -922,6 +931,7 @@ public class LitemallGoods {
         gallery("gallery", "gallery", "VARCHAR", false),
         keywords("keywords", "keywords", "VARCHAR", false),
         brief("brief", "brief", "VARCHAR", false),
+        cutEnabled("cut_enabled", "cutEnabled", "BIT", false),
         isOnSale("is_on_sale", "isOnSale", "BIT", false),
         sortOrder("sort_order", "sortOrder", "SMALLINT", false),
         picUrl("pic_url", "picUrl", "VARCHAR", false),

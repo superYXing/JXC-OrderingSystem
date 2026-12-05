@@ -15,6 +15,7 @@ public class JxcGoodsSaleRow {
     private String goodsSn;
     private String picUrl;
     private Boolean isOnSale;
+    private Boolean cutEnabled;
     private Boolean deleted;
 
     public Integer getId() {
@@ -47,6 +48,14 @@ public class JxcGoodsSaleRow {
 
     public void setPicUrl(String picUrl) {
         this.picUrl = picUrl;
+    }
+
+    public Boolean getCutEnabled() {
+        return cutEnabled;
+    }
+
+    public void setCutEnabled(Boolean cutEnabled) {
+        this.cutEnabled = cutEnabled;
     }
 
     public Boolean getIsOnSale() {

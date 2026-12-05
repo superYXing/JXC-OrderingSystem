@@ -59,6 +59,12 @@ public class JxcRefundService {
 
     @Value("${jxc.refund.mock-enabled:false}")
     private boolean mockEnabled;
+    @Autowired
+    private org.springframework.core.env.Environment environment;
+
+    private boolean mockAllowed() {
+        return mockEnabled && !environment.matchesProfiles("cloud | prod | production");
+    }
 
     @Value("${jxc.refund.mock.behavior:ok}")
     private String behavior;
@@ -70,7 +76,7 @@ public class JxcRefundService {
     }
 
     public boolean mockAvailable() {
-        return mockEnabled;
+        return mockAllowed();
     }
 
     /** 当前注入的 Mock 行为（测试探针）。 */
@@ -96,7 +102,7 @@ public class JxcRefundService {
                 || requestId.length() > 50 || (reason != null && reason.length() > 80)) {
             return org.linlinjava.litemall.core.util.ResponseUtil.badArgument();
         }
-        if (!mockEnabled && wechat.getIfAvailable() == null) {
+        if (!mockAllowed() && wechat.getIfAvailable() == null) {
             return JxcOrderCode.mockDeliveryDisabled(); // 9033：资金网关未配置，拒绝资金操作
         }
         LocalDateTime now = LocalDateTime.now(clock);
@@ -227,7 +233,7 @@ public class JxcRefundService {
         WxPayGateway gateway = wechat.getIfAvailable();
         if (gateway != null) {
             queued.forEach(record -> submitWechatRefund(gateway, record));
-        } else if (mockEnabled) {
+        } else if (mockAllowed()) {
             settleWithMockGateway(queued, requestId);
         }
     }
@@ -266,7 +272,11 @@ public class JxcRefundService {
         }
         for (JxcRefundRecord record : refundMapper.pendingWechat(LocalDateTime.now(clock).minusSeconds(15))) {
             try {
-                acceptWechatReceipt(gateway.queryRefund(record.getOutRefundNo()));
+                WxPayGateway.Refund result = gateway.queryRefund(record.getOutRefundNo());
+                if (!record.getOutRefundNo().equals(result.refundNo())) {
+                    throw new IllegalArgumentException("微信退款查询单号不匹配");
+                }
+                acceptWechatReceipt(result);
             } catch (WxPayException e) {
                 if ("RESOURCE_NOT_EXISTS".equals(e.getErrCode())) {
                     submitWechatRefund(gateway, record);
@@ -323,7 +333,7 @@ public class JxcRefundService {
      * 幂等：重复/乱序回执只在 PENDING/UNKNOWN 状态迁移，已完成流水原样返回。
      */
     public void handleReceipt(String outRefundNo, String status) {
-        if (!mockEnabled) {
+        if (!mockAllowed()) {
             return;
         }
         JxcRefundRecord record = refundMapper.findByOutRefundNo(outRefundNo);
@@ -377,7 +387,7 @@ public class JxcRefundService {
 
     /** 查询未知退款并按查询结果结算（Mock 查询视为成功）；返回结算笔数。 */
     public int settleUnknownByOrder(Integer orderId) {
-        if (!mockEnabled) {
+        if (!mockAllowed()) {
             reconcileWechatRefunds();
             return 0;
         }

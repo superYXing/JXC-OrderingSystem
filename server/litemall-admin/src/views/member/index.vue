@@ -5,20 +5,20 @@
         <div class="eyebrow">政远路店</div>
         <h1>会员</h1>
       </div>
-      <div class="heading-note"><span>{{ total }}</span> 位会员资料</div>
+      <div v-if="!pageError" class="heading-note"><span>{{ total }}</span> 位会员资料</div>
     </div>
 
     <section class="surface secondary-surface">
       <div class="section-toolbar">
-        <h2>会员资料 <small>{{ total }}</small></h2>
-        <el-button class="primary" icon="el-icon-refresh" @click="load">刷新</el-button>
+        <h2>会员资料 <small v-if="!pageError">{{ total }}</small></h2>
+        <el-button :loading="loading" @click="load">刷新会员</el-button>
       </div>
 
       <div class="filters">
         <el-input
           v-model="query"
           clearable
-          prefix-icon="el-icon-search"
+          :prefix-icon="Search"
           placeholder="搜索昵称、手机号或用户编号"
           class="search-input"
           aria-label="搜索会员"
@@ -33,8 +33,8 @@
         </div>
       </div>
 
-      <SystemError v-if="pageError" @retry="reload" />
-      <el-table v-else v-loading="loading" :data="rows" row-key="userId" empty-text="暂无会员资料">
+      <SystemError v-if="pageError" :message="pageError" @retry="load" />
+      <el-table v-else v-loading="loading" :data="rows" row-key="userId" class="catalog-table" empty-text="暂无会员资料">
         <el-table-column label="会员" min-width="180">
           <template #default="{ row }">
             <div class="member-cell">
@@ -69,7 +69,7 @@
         </el-table-column>
 
         <el-table-column label="有效期" width="130">
-          <template #default="{ row }">{{ row.expiresOn || '长期' }}</template>
+          <template #default="{ row }">{{ expiryLabel(row) }}</template>
         </el-table-column>
 
         <el-table-column label="操作" width="170" align="right">
@@ -81,9 +81,33 @@
         </el-table-column>
       </el-table>
 
-      <div class="table-footer">
-        <span>会员资料管理 · 无到店收银核验</span>
-        <span>有效会员小程序商品 88 折，运费不折扣</span>
+      <div v-if="!pageError" v-loading="loading" class="catalog-cards">
+        <article v-for="row in rows" :key="row.userId" class="catalog-card">
+          <div class="catalog-card-header">
+            <span class="member-avatar"><i class="el-icon-user" /></span>
+            <div>
+              <h3>{{ row.nickname || '微信用户' }}</h3>
+              <div>用户 #{{ row.userId }}</div>
+            </div>
+            <span class="status-text"><span :class="['status-dot', row.member ? 'done' : 'cancel']" />{{ MEMBER_STATUS[row.status] || row.status }}</span>
+          </div>
+          <dl class="catalog-card-prices member-card-fields">
+            <div><dt>联系电话</dt><dd>{{ row.mobile || '—' }}</dd></div>
+            <div><dt>开通方式</dt><dd>{{ sourceLabel(row.source) }}</dd></div>
+            <div><dt>开通时间</dt><dd>{{ row.activatedAt || '—' }}</dd></div>
+            <div><dt>有效期</dt><dd>{{ expiryLabel(row) }}</dd></div>
+          </dl>
+          <div class="catalog-card-actions">
+            <el-button @click="openProfile(row)">资料</el-button>
+            <el-button v-if="row.member" class="delete-link" text @click="disable(row)">停用</el-button>
+            <el-button v-else @click="enable(row)">{{ row.status === 'NORMAL' ? '开通' : '恢复' }}</el-button>
+          </div>
+        </article>
+        <el-empty v-if="!loading && !rows.length" description="暂无会员资料" />
+      </div>
+      <div v-if="!pageError && total > limit" class="table-footer">
+        <el-pagination v-model:current-page="page" :page-size="limit" :total="total"
+          layout="prev, pager, next" :pager-count="5" background @current-change="load" />
       </div>
     </section>
 
@@ -104,7 +128,6 @@
         <el-form-item label="备注">
           <el-input v-model="profileForm.note" type="textarea" :rows="3" maxlength="300" show-word-limit />
         </el-form-item>
-        <p class="row-meta">会员价只读派生自普通价，这里不设置折扣率。</p>
       </el-form>
       <template #footer>
         <el-button @click="profileVisible = false">取消</el-button>
@@ -117,10 +140,11 @@
 <script>
 import { onMounted, reactive, ref } from 'vue'
 import { ElMessage, ElMessageBox } from 'element-plus'
+import { Search } from '@element-plus/icons-vue'
 import { activateMember, disableMember, listMembers, restoreMember, updateMember } from '@/api/member'
 import { MEMBER_STATUS } from '@/utils/format'
 
-const SOURCE = { ADMIN: '后台开通', CODE: '激活码' }
+const SOURCE = { ADMIN: '后台开通', CODE: '历史激活码', DEFAULT: '默认会员' }
 
 function requestId() {
   return 'admin-' + Date.now() + '-' + Math.floor(Math.random() * 100000)
@@ -135,8 +159,9 @@ export default {
     const limit = ref(10)
     const rows = ref([])
     const total = ref(0)
-    const pageError = ref(false)
+    const pageError = ref('')
     const loading = ref(false)
+    let listRequest = 0
 
     const profileVisible = ref(false)
     const profile = ref(null)
@@ -144,9 +169,11 @@ export default {
     const saving = ref(false)
 
     const sourceLabel = (value) => SOURCE[value] || value || '—'
+    const expiryLabel = (row) => row.expiresOn || (row.status === 'NORMAL' ? '—' : '长期')
 
     async function load() {
-      pageError.value = false
+      const requestId = ++listRequest
+      pageError.value = ''
       loading.value = true
       try {
         const data = await listMembers({
@@ -155,15 +182,13 @@ export default {
           page: page.value,
           limit: limit.value
         })
+        if (requestId !== listRequest) return
         rows.value = data.list || []
         total.value = data.total || 0
       } catch (e) {
-        pageError.value = true
-        rows.value = []
-        total.value = 0
-
+        if (requestId === listRequest) pageError.value = e.message || '会员读取失败'
       } finally {
-        loading.value = false
+        if (requestId === listRequest) loading.value = false
       }
     }
 
@@ -243,8 +268,15 @@ export default {
       pageError,
       query, status, page, limit, rows, total, loading, MEMBER_STATUS,
       profileVisible, profile, profileForm, saving,
-      sourceLabel, reload, load, openProfile, saveProfile, enable, disable
+      Search, sourceLabel, expiryLabel, reload, load, openProfile, saveProfile, enable, disable
     }
   }
 }
 </script>
+
+<style scoped>
+.catalog-card .member-avatar { width: 48px; height: 48px; }
+.catalog-card .status-text { font-size: 13px; white-space: nowrap; }
+.catalog-card .member-card-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.table-footer { justify-content: flex-end; padding-inline: 12px; }
+</style>

@@ -24,11 +24,19 @@ spring:
 # 只有演示环境才在云托管控制台把 JXC_PAY_MOCK 设为 true；这里显式绑定变量，
 # 否则环境变量不会被读到，改了也不生效。
 jxc:
+  order:
+    revised-flow: ${JXC_ORDER_REVISED_FLOW:true}
+  map:
+    key: ${JXC_MAP_KEY:}
+    shop-point: ${JXC_MAP_SHOP_POINT:}
   print:
     feie-enabled: ${JXC_PRINT_FEIE_ENABLED:false}
     feie-user: ${JXC_PRINT_FEIE_USER:}
     feie-ukey: ${JXC_PRINT_FEIE_UKEY:}
     feie-sn: ${JXC_PRINT_FEIE_SN:}
+    feie-haibin-sn: ${JXC_PRINT_FEIE_HAIBIN_SN:}
+  store:
+    haibin-enabled: ${JXC_STORE_HAIBIN_ENABLED:false}
   shop:
     freight: ${JXC_SHOP_FREIGHT:6.80}
   refund:

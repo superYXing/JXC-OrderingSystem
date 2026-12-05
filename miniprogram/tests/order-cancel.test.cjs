@@ -16,6 +16,7 @@ function createOrders(options) {
   let page
   vm.runInNewContext(fs.readFileSync(PAGE, 'utf8'), {
     require: (name) => {
+      if (name.endsWith('/jxc-order-actions')) return require('../utils/jxc-order-actions')
       if (name.indexOf('config') >= 0) {
         return { notify: { pickupTemplateId: opts.templateId || '' } }
       }
@@ -268,7 +269,7 @@ test('订单类型筛选向服务端请求，切换后忽略迟到响应并重�
       return listResponse([{ id: 10 }])
     }
   })
-  const tap = (index) => page.switchTab({ currentTarget: { dataset: { index } } })
+  const tap = (index) => page.switchTab({ detail: { name: page.data.tabs[index].id, index } })
   const pickup = tap(1)
   await tap(2)
   resolvePickup(listResponse([{ id: 11 }]))
@@ -284,4 +285,43 @@ test('订单类型筛选向服务端请求，切换后忽略迟到响应并重�
   assert.deepEqual(queries.map(({ mode, page }) => [mode, page]), [
     ['pickup', 1], ['delivery', 1], ['delivery', 2], [undefined, 1]
   ])
+})
+
+test('自取码跟随履约，部分退款后仍可展示并确认取餐', async () => {
+  const { page, log, requests } = createOrders({
+    onGet: () => listResponse([
+      { id: 81, pickupState: 'READY', pickupCode: '010001', showPickupCode: true, canConfirmPickup: true, refundState: 'REFUNDED' },
+      { id: 82, pickupState: 'READY', pickupCode: '010002', showPickupCode: false, refundState: 'REFUNDED' },
+      { id: 83, orderStatusText: '配送中' }
+    ])
+  })
+  await page.load(true)
+  assert.equal(page.data.orders[0].pickupCode, '010001')
+  assert.equal(page.data.orders[0].showPickupCode, true)
+  assert.equal(page.data.orders[1].showPickupCode, false)
+  assert.equal(page.data.orders[2].showPickupCode, false)
+
+  page.onConfirmPickup({ currentTarget: { dataset: { index: 1 } } })
+  assert.equal(log.modal.length, 0)
+  page.onConfirmPickup({ currentTarget: { dataset: { index: 0 } } })
+  log.modal[0].success({ confirm: true })
+  await settle()
+  assert.equal(requests[0].path, '/wx/order/pickup/confirm')
+  assert.equal(requests[0].data.orderId, 81)
+})
+
+test('操作面板在订单刷新后仍按原订单及最新权限处理', () => {
+  const { page, log } = createOrders()
+  const order = { id: 31, canCancel: true, cancelMode: 'REVIEW' }
+  page.setData({ orders: [order] })
+  page.showMore({ currentTarget: { dataset: { id: 31 } } })
+  assert.equal(page.data.moreActions[0].name, '申请退款')
+  page.setData({ orders: [{ id: 32, canCancel: true }, order] })
+  page.selectMore({ detail: { key: 'cancel' } })
+  assert.equal(log.modal[0].title, '申请退款')
+  order.canCancel = false
+  page.selectMore({ detail: { key: 'cancel' } })
+  assert.equal(log.modal.length, 1)
+  page.closeMore()
+  assert.equal(page.data.moreOrderId, null)
 })

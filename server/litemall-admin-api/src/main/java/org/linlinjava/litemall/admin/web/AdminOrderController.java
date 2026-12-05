@@ -51,8 +51,18 @@ public class AdminOrderController {
                        @RequestParam(defaultValue = "1") Integer page,
                        @RequestParam(defaultValue = "10") Integer limit,
                        @Sort @RequestParam(defaultValue = "add_time") String sort,
-                       @Order @RequestParam(defaultValue = "desc") String order) {
-         return adminOrderService.list(nickname, consignee, orderSn, start, end, orderStatusArray, page, limit, sort, order);
+                       @Order @RequestParam(defaultValue = "desc") String order,
+                       @RequestParam(defaultValue = "false") boolean refundReviewPending) {
+         return adminOrderService.list(nickname, consignee, orderSn, start, end, orderStatusArray, page, limit,
+                 sort, order, refundReviewPending);
+    }
+
+    @RequiresPermissions("admin:order:list")
+    @GetMapping("/work-queue")
+    public Object workQueueCounts(
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime start,
+            @RequestParam(required = false) @DateTimeFormat(pattern = "yyyy-MM-dd HH:mm:ss") LocalDateTime end) {
+        return adminOrderService.workQueueCounts(start, end);
     }
 
     /**

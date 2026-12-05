@@ -5,12 +5,12 @@
         <div class="eyebrow">政远路店</div>
         <h1>订单工作台</h1>
       </div>
-      <div class="heading-note"><span>{{ total }}</span> 笔订单</div>
+      <div v-if="!pageError" class="heading-note"><span>{{ total }}</span> 笔订单</div>
     </div>
 
     <section class="surface orders-surface">
-      <el-tabs v-model="status" class="status-tabs" @tab-change="reload">
-        <el-tab-pane v-for="tab in statusTabs" :key="tab.id" :name="tab.id">
+      <el-tabs v-model="status" class="status-tabs" @tab-change="changeTab">
+        <el-tab-pane v-for="tab in statusTabs" :key="tab.id" :name="tab.id" :disabled="tab.id === 'refund' && !refundAvailable">
           <template #label>
             <span>{{ tab.label }}<em v-if="counts[tab.id]">{{ counts[tab.id] }}</em></span>
           </template>
@@ -22,7 +22,7 @@
           v-model="query"
           clearable
           prefix-icon="el-icon-search"
-          placeholder="搜索订单号、顾客或手机"
+          placeholder="搜索完整订单号或收货人"
           class="search-input"
           aria-label="搜索订单"
           @keyup.enter="reload"
@@ -34,11 +34,13 @@
             <el-option label="近三天" value="week" />
             <el-option label="全部日期" value="all" />
           </el-select>
-          <el-button class="refresh-button" icon="el-icon-refresh" aria-label="刷新订单" @click="reload" />
+          <el-button :loading="loading" @click="refresh">刷新订单</el-button>
         </div>
       </div>
 
-      <SystemError v-if="pageError" @retry="reload" />
+      <SystemError v-if="pageError" :message="pageError" @retry="refresh" />
+      <p v-if="refreshError" class="orders-refresh-error" role="status">{{ refreshError }}</p>
+      <p v-if="queueUnavailable && !pageError" class="orders-refresh-error" role="status">退款提醒暂不可用</p>
       <el-table v-else
         v-loading="loading"
         :data="orders"
@@ -86,13 +88,14 @@
           </template>
         </el-table-column>
 
-        <el-table-column label="状态" width="132">
+        <el-table-column label="状态" width="152">
           <template #default="{ row }">
-            <span :class="['status-text', orderStatus(row.orderStatus).tone === 'issue' ? 'warning' : '']">
-              <span :class="['status-dot', orderStatus(row.orderStatus).tone]" />
-              {{ orderStatus(row.orderStatus).label }}
+            <span :class="['status-text', statusForRow(row).tone === 'issue' ? 'warning' : '']">
+              <span :class="['status-dot', statusForRow(row).tone]" />
+              {{ statusForRow(row).label }}
             </span>
-            <div v-if="row.payTime" class="row-meta">已付款</div>
+            <div v-if="row.fulfillmentMode" class="row-meta">{{ modeLabel(row.fulfillmentMode) }}</div>
+            <div v-if="row.refundReviewPending" class="row-meta warning">退款待审核</div>
           </template>
         </el-table-column>
 
@@ -104,6 +107,28 @@
           </template>
         </el-table-column>
       </el-table>
+
+      <div v-if="!pageError" v-loading="loading" class="mobile-orders">
+        <button v-for="row in orders" :key="row.id" type="button" class="mobile-order" @click="openOrder(row)">
+          <span class="mobile-order-meta">
+            <strong>#{{ row.id }}</strong>
+            <span>{{ dateTime(row.addTime) }}</span>
+          </span>
+          <span class="mobile-order-goods">
+            <img :src="thumb(row)" alt="" />
+            <span>
+              <strong>{{ row.goodsVoList?.[0]?.goodsName || '订单商品' }}</strong>
+              <span>{{ itemCount(row) }} 件 · {{ modeLabel(row.fulfillmentMode) || '订单' }}</span>
+            </span>
+            <strong>¥{{ money(row.actualPrice) }}</strong>
+          </span>
+          <span class="mobile-order-meta">
+            <span :class="{ warning: row.refundReviewPending }">{{ row.refundReviewPending ? '退款待审核' : statusForRow(row).label }}</span>
+            <span>查看详情 ›</span>
+          </span>
+        </button>
+        <p v-if="!loading && !orders.length" class="mobile-orders-empty">没有符合条件的订单</p>
+      </div>
 
       <div class="table-footer">
         <span>{{ orders.length }} 笔订单<span class="footer-divider">·</span>共 {{ total }} 笔</span>
@@ -120,11 +145,11 @@
 
     <el-drawer v-model="drawer" :with-header="false" size="480px" class="order-drawer" :append-to-body="true">
       <p v-if="detailLoading" role="status">正在加载订单详情…</p>
-      <template v-else-if="detailError"><el-button aria-label="关闭订单详情" @click="drawer = false">关闭</el-button><SystemError @retry="openOrder(detailRow)" /></template>
+      <template v-else-if="detailError"><el-button aria-label="关闭订单详情" @click="drawer = false">关闭</el-button><SystemError :message="detailError" @retry="openOrder(detailRow)" /></template>
       <div v-else-if="selected" class="drawer-layout">
         <header class="drawer-header">
           <div>
-            <small>订单详情</small>
+            <small>订单详情<span v-if="jxc?.storeName"> · {{ jxc.storeName }}</span></small>
             <h2>#{{ selected.order.id }}</h2>
           </div>
           <button class="icon-button" aria-label="关闭详情" @click="drawer = false">
@@ -134,11 +159,15 @@
 
         <div class="drawer-body">
           <div class="drawer-status">
-            <span :class="['detail-status-dot', orderStatus(selected.order.orderStatus).tone]" />
+            <span :class="['detail-status-dot', detailStatus.tone]" />
             <div>
-              <h3>{{ orderStatus(selected.order.orderStatus).label }}</h3>
+              <h3>{{ detailStatus.label }}</h3>
               <small>{{ dateTime(selected.order.addTime) }} 下单<span v-if="selected.order.payTime"> · {{ dateTime(selected.order.payTime) }} 付款</span></small>
             </div>
+          </div>
+
+          <div v-if="jxc?.fulfillment?.pickupCode" class="pickup-ticket">
+            <span>取餐码</span><strong>{{ jxc.fulfillment.pickupCode }}</strong>
           </div>
 
           <div class="detail-section">
@@ -150,6 +179,7 @@
               <div class="detail-good-info">
                 <strong>{{ item.goodsName }}</strong>
                 <small>{{ specOf(item) }}<span>×{{ item.number }}</span></small>
+                <small v-if="cutOf(item)" class="cut-option">{{ cutOf(item) }}</small>
               </div>
               <b>¥{{ money(item.price * item.number) }}</b>
             </div>
@@ -159,12 +189,13 @@
           </div>
 
           <div class="detail-section">
-            <div class="detail-section-heading">顾客与收货信息</div>
+            <div class="detail-section-heading">{{ modeLabel(detailMode) || '顾客信息' }}</div>
             <div class="delivery-address">
               <i class="el-icon-location-outline" />
               <div>
-                <strong>{{ selected.order.consignee || '未填写' }}　{{ selected.order.mobile || '' }}</strong>
-                <small>{{ selected.order.address || '未填写地址' }}</small>
+                <strong>{{ selected.order.consignee || '未填写' }}</strong>
+                <small>联系电话 {{ selected.order.mobile || '未填写' }}</small>
+                <small v-if="detailMode === 'DELIVERY' || (!detailMode && selected.order.address)">{{ selected.order.address || '未填写地址' }}</small>
               </div>
             </div>
             <div v-if="selected.user" class="muted-note">下单账号：{{ selected.user.nickname || selected.user.username || '—' }}</div>
@@ -172,38 +203,35 @@
 
           <div class="detail-section amount-section">
             <div class="detail-section-heading">金额</div>
-            <div class="amount-line"><span>商品金额</span><span>¥{{ money(selected.order.orderPrice) }}</span></div>
+            <div class="amount-line"><span>商品金额</span><span>¥{{ money(selected.order.goodsPrice) }}</span></div>
             <div class="amount-line"><span>运费</span><span>¥{{ money(selected.order.freightPrice) }}</span></div>
-            <div class="amount-line amount-total"><span>实付</span><strong>¥{{ money(selected.order.actualPrice) }}</strong></div>
+            <div class="amount-line amount-total"><span>{{ selected.order.payTime ? '实付' : '订单金额' }}</span><strong>¥{{ money(selected.order.actualPrice) }}</strong></div>
           </div>
 
           <div v-if="jxc" class="detail-section">
-            <div class="detail-section-heading">履约与资金（服务端聚合）</div>
             <div v-if="jxc.print" class="amount-line">
               <span>小票打印</span>
               <span>{{ printStatus(jxc.print) }}<template v-if="jxc.print.providerOrderId"> · {{ jxc.print.providerOrderId }}</template></span>
             </div>
             <div v-if="jxc.print && jxc.print.status === 'FAILED' && jxc.print.note" class="muted-note">{{ jxc.print.note }}</div>
             <el-button v-if="jxc.print && ['PENDING', 'PROCESSING', 'SUBMITTED'].includes(jxc.print.status)" link @click="loadJxc(selected.order.id)">刷新打印状态</el-button>
-            <div class="amount-line" v-if="jxc.fulfillment"><span>履约状态</span><span>{{ jxc.fulfillment.state }}<template v-if="jxc.fulfillment.mode"> · {{ jxc.fulfillment.mode === 'DELIVERY' ? '配送' : '自取' }}</template></span></div>
-            <div class="amount-line" v-if="jxc.fulfillment && jxc.fulfillment.pickupCode"><span>取餐码</span><strong>{{ jxc.fulfillment.pickupCode }}</strong></div>
-            <div class="amount-line"><span>可退金额</span><span>¥{{ money(jxc.refundableFen / 100) }}</span></div>
             <div class="amount-line" v-for="(r, i) in jxc.refunds" :key="i"><span>退款（{{ r.purpose === 'CANCEL' ? '取消订单' : (r.purpose === 'KEEP_FULFILLMENT' ? '保留履约' : '差额或补偿') }}）</span><span>¥{{ money(r.amountFen / 100) }} · {{ refundLabel(r.status) }}<template v-if="r.reason"> · {{ r.reason }}</template></span></div>
             <div v-if="jxc.refundReviewPending || can('REFUND_REVIEW')" class="inline-alert">
               <i class="el-icon-info" />
-              顾客申请退款，待店主审核。
+              {{ detailMode === 'PICKUP' && jxc.orderStatus === 201 ? '退款待店主审核，已暂停确认取餐。' : '顾客申请退款，待店主审核。' }}
             </div>
             <div v-if="jxc.orderStatus === 101" class="inline-alert">
               <i class="el-icon-info" />
               待付款订单：不能提示取餐，等待顾客付款或超时自动关闭。
             </div>
           </div>
-          <div v-else class="detail-section">
+          <div v-else-if="jxcError" class="detail-section">
             <div class="inline-alert">
               <i class="el-icon-info" />
-              履约状态加载失败时按钮不可用；刷新后重试。
+              操作信息加载失败，请重试。
             </div>
           </div>
+          <p v-else role="status">正在加载打印和售后信息…</p>
         </div>
 
         <div class="drawer-footer">
@@ -229,7 +257,8 @@
         <el-form-item label="退款金额（元）">
           <el-input-number v-model="refundForm.amount" :min="0.01" :max="refundForm.refundableFen / 100" :precision="2" :controls="false" :disabled="acting" />
         </el-form-item>
-        <el-form-item label="订单处理">
+        <el-form-item v-if="refundForm.orderCompleted" label="订单处理">保持已完成状态</el-form-item>
+        <el-form-item v-else label="订单处理">
           <el-radio-group v-model="refundForm.keepFulfillment" :disabled="acting">
             <el-radio :value="false">取消订单并退款</el-radio>
             <el-radio v-if="refundForm.allowKeepFulfillment" :value="true">仅退款，保留履约</el-radio>
@@ -248,49 +277,74 @@
 </template>
 
 <script>
-import { computed, onMounted, ref, watch } from 'vue'
+import { computed, inject, onMounted, ref, watch } from 'vue'
+import { useRoute, useRouter } from 'vue-router'
 import { ElMessage, ElMessageBox } from 'element-plus'
-import { listOrders, orderDetail, jxcDetail, jxcAccept, jxcReady, jxcCompletePickup, jxcCompleteDelivery, jxcRefundReview, jxcConvertPickup, jxcReprint, jxcResolveUnknownPrint } from '@/api/order'
+import { listOrders, orderWorkQueue, ORDER_REFRESH, orderDetail, jxcDetail, jxcAccept, jxcReady, jxcCompletePickup, jxcCompleteDelivery, jxcRefundReview, jxcConvertPickup, jxcReprint, jxcResolveUnknownPrint, PENDING_ORDER_CODES } from '@/api/order'
 import { dateTime, money, orderStatus } from '@/utils/format'
 
 const STATUS_TABS = [
-  { id: 'pending', label: '待接单', codes: [201] },
+  { id: 'all', label: '全部', codes: [] },
+  { id: 'pending', label: '待处理', codes: PENDING_ORDER_CODES },
+  { id: 'refund', label: '退款待审', codes: [] },
   { id: 'unpaid', label: '未付款', codes: [101] },
   { id: 'done', label: '已完成', codes: [401, 402] },
-  { id: 'cancelled', label: '已取消', codes: [102, 103, 202, 203] },
-  { id: 'all', label: '全部', codes: [] }
+  { id: 'cancelled', label: '已取消', codes: [102, 103, 202, 203] }
 ]
 
 export default {
   name: 'OrderWorkbench',
   setup() {
-    const status = ref('pending')
+    const route = useRoute()
+    const router = useRouter()
+    const { queue, queueUnavailable, refreshTick, refreshQueue } = inject(ORDER_REFRESH)
+    const status = ref(route.query.queue === 'refund' ? 'refund' : 'all')
     const query = ref('')
-    const day = ref('today')
+    const appliedQuery = ref('')
+    const day = ref('all')
     const page = ref(1)
     const limit = ref(10)
     const orders = ref([])
     const total = ref(0)
-    const pageError = ref(false)
+    const pageError = ref('')
+    const refreshError = ref('')
+    const refundAvailable = computed(() => Number.isFinite(queue.value.refund))
     const loading = ref(false)
-    const counts = ref({})
+    const datedCounts = ref({})
+    const counts = computed(() => day.value === 'all' ? queue.value : datedCounts.value)
     const drawer = ref(false)
     const selected = ref(null)
     const detailLoading = ref(false)
-    const detailError = ref(false)
+    const detailError = ref('')
     const detailRow = ref(null)
     const jxc = ref(null)
     const jxcError = ref(false)
     const acting = ref(false)
     const refundOpen = ref(false)
     const refundForm = ref(null)
+    const detailMode = computed(() => jxc.value?.fulfillment?.mode || detailRow.value?.fulfillmentMode)
+    const detailStatus = computed(() => orderStatus(
+      jxc.value?.orderStatus ?? selected.value?.order.orderStatus,
+      detailMode.value,
+      jxc.value?.fulfillment?.state ?? detailRow.value?.fulfillmentState
+    ))
     let detailRequest = 0
     let jxcRequest = 0
+    let listRequest = 0
+    let countsRequest = 0
+    let listPending = false
 
     const refundLabel = (status) => ({
       PENDING: '待提交', PROCESSING: '退款处理中', SUCCESS: '退款成功',
       UNKNOWN: '结果待确认', FAILED: '退款关闭', ABNORMAL: '退款异常'
     }[status] || status)
+    const modeLabel = (mode) => ({ PICKUP: '到店自取', DELIVERY: '跑腿配送' }[mode] || '')
+    const statusForRow = (row) => orderStatus(row.orderStatus, row.fulfillmentMode, row.fulfillmentState)
+
+    function refreshAfterAction(orderId, detailVersion) {
+      if (isCurrentOrder(orderId, detailVersion)) loadJxc(orderId)
+      refresh()
+    }
 
     function resetActions() {
       jxcRequest++
@@ -328,7 +382,7 @@ export default {
       try {
         await send(orderId)
         ElMessage.success(doneText)
-        if (isCurrentOrder(orderId, detailVersion)) loadJxc(orderId)
+        refreshAfterAction(orderId, detailVersion)
       } catch (error) {
         ElMessage.error(error.message || '操作失败')
       } finally {
@@ -375,6 +429,7 @@ export default {
         detailVersion: detailRequest,
         refundableFen: jxc.value.refundableFen,
         allowKeepFulfillment: jxc.value.orderStatus === 201,
+        orderCompleted: [401, 402].includes(jxc.value.orderStatus),
         amount: jxc.value.refundableFen / 100,
         keepFulfillment: false,
         reason: '',
@@ -396,9 +451,9 @@ export default {
       acting.value = true
       try {
         await jxcRefundReview({ orderId: form.orderId, approve: true, amountFen, reason,
-          keepFulfillment: form.keepFulfillment, requestId: form.requestId })
+          keepFulfillment: form.orderCompleted || form.keepFulfillment, requestId: form.requestId })
         ElMessage.success('退款已提交，结果以微信回执为准')
-        if (isCurrentOrder(form.orderId, form.detailVersion)) loadJxc(form.orderId)
+        refreshAfterAction(form.orderId, form.detailVersion)
       } catch (error) {
         ElMessage.error(error.message || '退款结果待确认，请查看订单后再操作')
       } finally {
@@ -486,7 +541,8 @@ export default {
         ...range()
       }
       if (current.codes.length) base.orderStatusArray = current.codes
-      const keyword = query.value.trim()
+      if (current.id === 'refund') base.refundReviewPending = true
+      const keyword = appliedQuery.value
       if (keyword) {
         if (/^\d{6,}$/.test(keyword)) base.orderSn = keyword
         else base.consignee = keyword
@@ -494,47 +550,91 @@ export default {
       return Object.assign(base, extra || {})
     }
 
-    async function load() {
-      pageError.value = false
-      loading.value = true
+    async function load(quiet = false) {
+      if (status.value === 'refund' && !refundAvailable.value) {
+        pageError.value = '当前后端未能提供退款待审列表'
+        return
+      }
+      const background = quiet === true && !pageError.value && !loading.value
+      if (quiet === true && listPending) return
+      const request = ++listRequest
+      listPending = true
+      if (!background) {
+        pageError.value = ''
+        refreshError.value = ''
+        loading.value = true
+      }
       try {
         const data = await listOrders(params())
+        if (request !== listRequest) return
         orders.value = data.list || []
         total.value = data.total || 0
+        refreshError.value = ''
       } catch (e) {
-        pageError.value = true
-        orders.value = []
-        total.value = 0
+        if (request === listRequest) {
+          if (background) refreshError.value = '自动刷新失败，当前显示上次读取的订单'
+          else pageError.value = '订单读取失败 · ' + e.message
+        }
       } finally {
-        loading.value = false
+        if (request === listRequest) {
+          loading.value = false
+          listPending = false
+        }
       }
     }
 
     async function loadCounts() {
-      const next = {}
-      await Promise.all(STATUS_TABS.filter((tab) => tab.id !== 'all').map(async (tab) => {
-        try {
-          const data = await listOrders({ page: 1, limit: 1, orderStatusArray: tab.codes, ...range() })
-          next[tab.id] = data.total || 0
-        } catch (e) {
-          next[tab.id] = 0
-        }
-      }))
-      counts.value = next
+      const request = ++countsRequest
+      if (day.value === 'all') return
+      try {
+        const data = await orderWorkQueue(range())
+        if (request === countsRequest) datedCounts.value = data
+      } catch {
+        // 下次自动刷新重试。
+      }
     }
 
     function reload() {
+      appliedQuery.value = query.value.trim()
       page.value = 1
       load()
       loadCounts()
     }
+
+    function refresh() {
+      load()
+      loadCounts()
+      refreshQueue()
+    }
+
+    function changeTab(tab) {
+      if (tab !== 'refund' && route.query.queue === 'refund') router.replace({ name: 'Orders' })
+      reload()
+    }
+
+    watch(() => route.query.queue, (target) => {
+      if (target !== 'refund') return
+      status.value = 'refund'
+      query.value = ''
+      day.value = 'all'
+      reload()
+    })
+    watch(refundAvailable, (available) => {
+      if (available && status.value === 'refund') load()
+    })
+
+    watch(refreshTick, () => {
+      if (drawer.value || refundOpen.value || acting.value) return
+      load(true)
+      loadCounts()
+    })
 
     async function openOrder(row) {
       const request = ++detailRequest
       const orderId = row.id
       detailRow.value = row
       detailLoading.value = true
-      detailError.value = false
+      detailError.value = ''
       selected.value = null
       resetActions()
       drawer.value = true
@@ -544,8 +644,8 @@ export default {
         if (data?.order?.id !== orderId) throw new Error('订单详情不匹配')
         selected.value = data
         loadJxc(orderId)
-      } catch {
-        if (request === detailRequest) detailError.value = true
+      } catch (error) {
+        if (request === detailRequest) detailError.value = '订单详情读取失败 · ' + error.message
       } finally {
         if (request === detailRequest) detailLoading.value = false
       }
@@ -560,17 +660,21 @@ export default {
       const first = (row.goodsVoList || [])[0]
       return (first && first.picUrl) || '/poster.jpg'
     }
-    const specOf = (item) => {
+    const cutLabels = { '切开：是': '需要切开', '切开：否': '无需切开' }
+    const specsOf = (item) => {
       const specs = item.specifications
-      if (!specs) return ''
-      if (Array.isArray(specs)) return specs.join(' / ')
+      if (!specs) return []
+      if (Array.isArray(specs)) return specs
       try {
         const parsed = JSON.parse(specs)
-        return Array.isArray(parsed) ? parsed.join(' / ') : String(specs)
+        return Array.isArray(parsed) ? parsed : [String(specs)]
       } catch (e) {
-        return String(specs)
+        return [String(specs)]
       }
     }
+    const isCutSpec = (spec) => Object.prototype.hasOwnProperty.call(cutLabels, spec)
+    const specOf = (item) => specsOf(item).filter((spec) => !isCutSpec(spec)).join(' / ')
+    const cutOf = (item) => cutLabels[specsOf(item).find(isCutSpec)]
     const rowClass = ({ row }) => (orderStatus(row.orderStatus).tone === 'unpaid' ? 'row-unpaid' : '')
 
     onMounted(() => {
@@ -579,14 +683,41 @@ export default {
     })
 
     return {
-      pageError, detailError, detailLoading, detailRow, jxcError,
+      pageError, refreshError, refundAvailable, queueUnavailable, detailError, detailLoading, detailRow, jxcError,
       status, statusTabs, query, day, page, limit, orders, total, loading, counts,
-      drawer, selected, reload, load, openOrder,
+      drawer, selected, reload, refresh, changeTab, load, openOrder,
       jxc, acting, refundOpen, refundForm, refundLabel, can, loadJxc,
       doAccept, doReady, doComplete, doDeliveryComplete, doReviewReject, openRefund, submitRefund,
       doConvert, doReprint, printStatus, resolvePrint,
-      itemCount, detailCount, thumb, specOf, rowClass, dateTime, money, orderStatus
+      itemCount, detailCount, detailMode, detailStatus, modeLabel, statusForRow,
+      thumb, specOf, cutOf, rowClass, dateTime, money
     }
   }
 }
 </script>
+
+<style scoped>
+.orders-refresh-error { padding: 0 12px; color: #643c19; font-size: 13px; }
+</style>
+
+<style scoped>
+.pickup-ticket {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  padding: 12px 16px;
+  margin-bottom: 12px;
+  border-radius: 10px;
+  background: #fff3df;
+  color: #744b26;
+}
+.pickup-ticket strong {
+  font-size: 26px;
+  font-variant-numeric: tabular-nums;
+  letter-spacing: 0.08em;
+}
+.detail-good-info .cut-option {
+  font-weight: 600;
+  color: #744b26;
+}
+</style>

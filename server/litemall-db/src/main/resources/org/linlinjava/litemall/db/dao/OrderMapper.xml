@@ -125,16 +125,32 @@
         <if test="orderSn != null and orderSn != ''">and o.order_sn = #{orderSn}</if>
         <if test="start != null">and o.add_time &gt;= #{start}</if>
         <if test="end != null">and o.add_time &lt; #{end}</if>
+        <if test="refundReviewPending">and o.jxc_refund_review = 1</if>
         <if test="statuses != null and !statuses.isEmpty()">
             and o.order_status in
             <foreach collection="statuses" item="status" open="(" separator="," close=")">#{status}</foreach>
         </if>
         <include refid="orderSort"/>
     </select>
+    <select id="workQueueCounts" resultType="map">
+        select count(case when o.order_status in (201, 301) then 1 end) as pending,
+               count(case when o.jxc_refund_review = 1 then 1 end) as refund,
+               count(case when o.order_status = 101 then 1 end) as unpaid,
+               count(case when o.order_status in (401, 402) then 1 end) as done,
+               count(case when o.order_status in (102, 103, 202, 203) then 1 end) as cancelled
+        from litemall_order o
+        where o.deleted = 0
+          and exists (select 1 from litemall_order_goods og where og.order_id = o.id and og.deleted = 0)
+        <if test="start != null">and o.add_time &gt;= #{start}</if>
+        <if test="end != null">and o.add_time &lt; #{end}</if>
+    </select>
     <resultMap type="org.linlinjava.litemall.db.domain.OrderVo" id="orderList">
         <id column="id" property="id"/>
         <result column="order_sn" property="orderSn"/>
         <result column="order_status" property="orderStatus"/>
+        <result column="fulfillment_mode" property="fulfillmentMode"/>
+        <result column="fulfillment_state" property="fulfillmentState"/>
+        <result column="jxc_refund_review" property="refundReviewPending"/>
         <result column="actual_price" property="actualPrice"/>
         <result column="freight_price" property="freightPrice"/>
         <result column="integral_price" property="integralPrice"/>
@@ -164,6 +180,9 @@
     </resultMap>
     <select id="getOrderList" resultMap="orderList">
         select o.id, o.order_sn, o.order_status, o.actual_price, o.freight_price, o.add_time, o.message,
+        coalesce(f.mode, (select upper(s.mode) from jxc_order_submit s
+            where s.user_id = o.user_id and s.order_id = o.id order by s.id desc limit 1)) fulfillment_mode,
+        f.state fulfillment_state, o.jxc_refund_review,
         o.consignee, o.address, o.mobile, o.pay_time, o.order_price, o.ship_channel, o.ship_sn,
         u.id user_id, u.nickname user_name, u.avatar user_avatar, o.integral_price,
         og.id ogid, og.goods_id, og.product_id, og.goods_name, og.pic_url goods_picture,
@@ -171,6 +190,7 @@
         from litemall_order o
         left join litemall_user u
         on o.user_id = u.id
+        left join jxc_order_fulfillment f on f.order_id = o.id
         join litemall_order_goods og on o.id = og.order_id and og.deleted = 0
         where o.deleted = 0 and o.id in
         <foreach collection="ids" item="id" open="(" separator="," close=")">#{id}</foreach>

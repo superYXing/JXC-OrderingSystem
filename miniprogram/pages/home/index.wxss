@@ -8,7 +8,6 @@ page {
 .poster-wrap {
   position: relative;
   width: 100%;
-  height: 100vh;
   background: #FAE5D0;
   overflow: hidden;
 }
@@ -74,3 +73,92 @@ page {
 }
 
 .has-system-error{background:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh}.has-system-error system-error{width:100%;}
+
+.fuwang-home { height: 100vh; background: #faf5eb; color: #321c13; }
+.theme-dismiss {
+  position: fixed;
+  inset: 0;
+  z-index: 3;
+}
+
+.theme-switch {
+  position: fixed;
+  right: 22rpx;
+  z-index: 4;
+}
+
+.theme-trigger, .theme-option {
+  display: flex;
+  align-items: center;
+  margin: 0;
+  border: 0;
+  color: #796251;
+  font-size: 24rpx;
+  font-weight: 400;
+}
+
+.theme-trigger {
+  gap: 12rpx;
+  margin-left: auto;
+  padding: 0 18rpx;
+  min-height: 54rpx;
+  border-radius: 999rpx;
+  background: rgba(255, 249, 239, 0.94);
+  line-height: 54rpx;
+}
+
+.theme-arrow {
+  width: 8rpx;
+  height: 8rpx;
+  margin-top: -4rpx;
+  border-right: 2rpx solid currentColor;
+  border-bottom: 2rpx solid currentColor;
+  transform: rotate(45deg);
+}
+
+.theme-arrow.is-open {
+  margin-top: 4rpx;
+  transform: rotate(225deg);
+}
+
+.theme-menu {
+  position: absolute;
+  top: 100%;
+  right: 0;
+  width: 190rpx;
+  margin-top: 8rpx;
+  padding: 4rpx 0;
+  overflow: hidden;
+  border: 1rpx solid #e9ddce;
+  border-radius: 20rpx;
+  background: #fffaf2;
+  box-shadow: 0 6rpx 20rpx rgba(64, 42, 25, 0.12);
+}
+
+.theme-option {
+  justify-content: space-between;
+  width: 100%;
+  padding: 0 16rpx;
+  border-radius: 0;
+  background: transparent;
+  line-height: 68rpx;
+}
+
+.theme-option + .theme-option { border-top: 1rpx solid #ede3d7; }
+.theme-check { color: #8b6d50; }
+.theme-trigger::after, .theme-option::after, .fuwang-entries button::after, .fuwang-contact::after { border: 0; }
+.fuwang-storefront { display: block; width: calc(100% - 20rpx); margin: 0 10rpx; border-radius: 0 0 8rpx 8rpx; }
+.fuwang-entries { display: flex; gap: 18rpx; padding: 30rpx 22rpx 24rpx; }
+.fuwang-entries button { display: flex; align-items: center; justify-content: space-between; flex: 1; gap: 8rpx; min-width: 0; margin: 0; padding: 8rpx 16rpx; min-height: 108rpx; border: 1rpx solid #cdb694; border-radius: 14rpx; background: #faf4ea; color: #321c13; font-size: 32rpx; font-weight: 700; white-space: nowrap; }
+.fuwang-entries image { width: 91rpx; height: 92rpx; flex: none; }
+.fuwang-featured { padding: 0 29rpx 16rpx; }
+.fuwang-featured-title { display: flex; align-items: center; gap: 22rpx; margin-bottom: 16rpx; font-size: 43rpx; font-weight: 750; }
+.fuwang-featured-title::after { content: ''; flex: 1; border-top: 1rpx solid #d7c6aa; }
+.fuwang-featured-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 18rpx; }
+.fuwang-goods { min-width: 0; overflow: hidden; border: 1rpx solid #e5d6be; border-radius: 14rpx; background: #fffbf4; }
+.fuwang-goods image { display: block; width: 100%; height: 205rpx; }
+.fuwang-goods-copy { position: relative; display: flex; flex-direction: column; gap: 5rpx; padding: 8rpx 54rpx 11rpx 14rpx; font-weight: 700; line-height: 1.2; }
+.fuwang-goods-name { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.fuwang-goods-price { color: #a11c11; font-size: 30rpx; }
+.fuwang-goods-open { position: absolute; bottom: 13rpx; right: 12rpx; width: 40rpx; height: 40rpx; border-radius: 50%; color: #fff8ea; background: #a11c11; text-align: center; font-size: 32rpx; line-height: 40rpx; }
+.fuwang-contact { margin: 6rpx 22rpx 24rpx; border: 1rpx solid #cfab78; background: #fffcf6; color: #80271b; font-size: 27rpx; }

@@ -8,6 +8,9 @@ public class OrderVo {
     private Integer id;
     private String orderSn;
     private Integer orderStatus;
+    private String fulfillmentMode;
+    private String fulfillmentState;
+    private Boolean refundReviewPending;
     private BigDecimal actualPrice;
     private BigDecimal integralPrice;
     private BigDecimal freightPrice;
@@ -103,6 +106,30 @@ public class OrderVo {
 
     public void setOrderStatus(Integer orderStatus) {
         this.orderStatus = orderStatus;
+    }
+
+    public String getFulfillmentMode() {
+        return fulfillmentMode;
+    }
+
+    public void setFulfillmentMode(String fulfillmentMode) {
+        this.fulfillmentMode = fulfillmentMode;
+    }
+
+    public String getFulfillmentState() {
+        return fulfillmentState;
+    }
+
+    public void setFulfillmentState(String fulfillmentState) {
+        this.fulfillmentState = fulfillmentState;
+    }
+
+    public Boolean getRefundReviewPending() {
+        return refundReviewPending;
+    }
+
+    public void setRefundReviewPending(Boolean refundReviewPending) {
+        this.refundReviewPending = refundReviewPending;
     }
 
     public BigDecimal getActualPrice() {

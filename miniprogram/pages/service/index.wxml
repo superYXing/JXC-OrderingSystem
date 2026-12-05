@@ -1,14 +1,35 @@
-<!-- 添加客服：设计稿整图 + 按钮/二维码两处热区 -->
-<view class="service-page {{artError ? 'has-system-error' : ''}}">
-  <image
-    wx:if="{{!artError}}"
-    class="svc-art"
-    src="/images/service-card.jpg"
-    mode="scaleToFill"
-    binderror="onArtError"
-  />
-  <system-error wx:else retry="{{false}}" />
+<page-meta page-style="{{fuwang ? 'background: #fbf4e8; color: #302217;' : ''}}" />
+<view class="service-page {{fuwang ? 'fuwang' : ''}}">
+  <view class="svc-header" style="height: {{headerHeight}}px;">
+    <button class="svc-back" style="top: {{backTop}}px;" bindtap="onTapBack"
+      hover-class="svc-back-pressed" aria-label="返回">
+      <view class="svc-back-icon" aria-hidden="true" />
+    </button>
+  </view>
+  <view wx:if="{{fuwang}}" class="fuwang-service-nav" style="top: {{backTop}}px;">联系商家</view>
+  <view wx:if="{{fuwang}}" class="fuwang-service">
+    <view class="fuwang-service-title">添加客服微信</view>
+    <image class="fuwang-service-chef" src="/images/fuwang/service-chef.webp" mode="aspectFit" aria-hidden="true" />
+    <image class="fuwang-service-qr" src="{{qrUrl}}" mode="aspectFit" show-menu-by-longpress bindtap="onTapQr" aria-label="客服微信二维码" />
+    <view class="fuwang-service-note">熟食预订 · 商品咨询</view>
+  </view>
+  <view wx:else class="svc-classic-poster">
+    <image class="svc-poster-image" src="/images/service-card.webp" mode="scaleToFill" aria-label="熟食预订 · 商品咨询" />
+    <image class="svc-poster-qr" src="{{qrUrl}}" mode="aspectFit" show-menu-by-longpress bindtap="onTapQr" aria-label="客服微信二维码" />
+    <button class="svc-poster-button" bindtap="onTapQr" aria-label="查看客服微信二维码" />
+  </view>
+  <view wx:if="{{fuwang}}" class="svc-actions">
+    <button class="svc-activate" hover-class="svc-activate-pressed" bindtap="onTapQr">
+      查看客服二维码 <text aria-hidden="true">›</text>
+    </button>
+    <button wx:if="{{fuwang}}" class="fuwang-service-back" bindtap="onTapBack">返回</button>
+  </view>
 
-  <view wx:if="{{!artError}}" class="hotspot svc-qr" hover-class="svc-hover" bindtap="onTapQr" aria-label="客服二维码" />
-  <view wx:if="{{!artError}}" class="hotspot svc-btn" hover-class="svc-hover" bindtap="onTapQr" aria-label="长按识别二维码添加客服" />
+  <view wx:if="{{qrVisible}}" class="svc-qr-overlay">
+    <view class="svc-qr-card">
+      <view>长按识别二维码添加客服</view>
+      <image src="{{qrUrl}}" mode="aspectFit" show-menu-by-longpress aria-label="客服微信二维码" />
+      <button class="svc-activate" bindtap="closeQr">关闭</button>
+    </view>
+  </view>
 </view>

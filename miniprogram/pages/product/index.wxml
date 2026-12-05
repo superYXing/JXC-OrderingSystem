@@ -1,5 +1,8 @@
+<page-meta page-style="{{fuwang ? 'background: #fbf4e8; color: #302217;' : ''}}" />
 <!-- 商品详情：单窗口滚动，操作区跟随内容末尾（不用绝对定位遮挡长图） -->
-<scroll-view class="product-scroll" scroll-y enable-back-to-top>
+<view class="product-layout">
+<jxc-titlebar title="商品详情" style-mode="{{fuwang ? 'product' : 'classic-white'}}" fallback="/pages/menu/index" />
+<scroll-view class="product-scroll {{fuwang ? 'fuwang' : ''}}" scroll-y enable-back-to-top>
   <view wx:if="{{loading}}" class="state">
     <van-loading size="20px" color="#111">加载中</van-loading>
   </view>
@@ -17,14 +20,51 @@
       <image wx:else class="hero-img" src="{{gallery[0]}}" data-index="0" data-src="{{gallery[0]}}" mode="aspectFill" binderror="onImageError" bindtap="previewGallery" />
     </view>
 
+    <block wx:if="{{fuwang}}">
+      <view class="product-sheet">
+        <view class="product-sheet-heading">
+          <view class="product-name">{{name}}</view>
+          <view class="product-member-price">{{chili ? '免费' : '¥' + (memberApplied ? memberPrice : listPrice)}}</view>
+        </view>
+        <view class="product-choice">
+          <view class="spec-label">规格</view>
+          <view class="product-options">
+            <button wx:for="{{products}}" wx:key="id" class="{{productIndex === index ? 'selected' : ''}}"
+              data-index="{{index}}" bindtap="onThemeSpec" aria-pressed="{{productIndex === index}}">{{item.label}}{{item.stock ? '' : ' · 售罄'}}</button>
+          </view>
+        </view>
+        <view wx:if="{{cutEnabled && !chili}}" class="product-choice">
+          <view class="spec-label">是否需要切开（免费服务）</view>
+          <view class="product-options">
+            <button class="{{draftCut === 'yes' ? 'selected' : ''}}" aria-pressed="{{draftCut === 'yes'}}" data-cut="yes" bindtap="onThemeCut">是</button>
+            <button class="{{draftCut === 'no' ? 'selected' : ''}}" aria-pressed="{{draftCut === 'no'}}" data-cut="no" bindtap="onThemeCut">否</button>
+          </view>
+        </view>
+        <view class="product-sheet-actions">
+          <view class="product-sheet-qty">
+            <button bindtap="goCart" class="product-sheet-cart" wx:if="{{cartCount}}">购物车 {{cartCount}}</button>
+            <button data-delta="-1" bindtap="onThemeQuantity" disabled="{{draftQuantity <= 1}}" aria-label="减少数量">−</button>
+            <text>{{draftQuantity}}</text>
+            <button class="plus" data-delta="1" bindtap="onThemeQuantity" disabled="{{draftQuantity + qty >= stock || (chili && draftQuantity + qty >= 5)}}" aria-label="增加数量">+</button>
+          </view>
+          <button class="fuwang-add" bindtap="addThemeProduct" loading="{{busy}}" disabled="{{busy || !stock}}">加入购物车</button>
+        </view>
+      </view>
+    </block>
+
+    <block wx:else>
     <view class="product-summary">
       <view class="product-name">{{name}}</view>
       <view class="product-price-line">
-        <view class="product-member-price"><text class="symbol">¥</text>{{memberPrice}}</view>
-        <view class="product-member-tag">会员价</view>
+        <view wx:if="{{chili}}" class="product-member-price">免费</view>
+        <block wx:else>
+          <view class="product-member-price"><text class="symbol">¥</text>{{memberPrice}}</view>
+          <view class="product-member-tag">会员价</view>
+        </block>
       </view>
       <view class="product-buy-row">
-        <view class="product-original">普通价 <text class="original-num">¥{{listPrice}}</text> / {{current.label}}</view>
+        <view wx:if="{{chili}}" class="product-original">随单赠送，最多 5 包</view>
+        <view wx:else class="product-original">普通价 <text class="original-num">¥{{listPrice}}</text> / {{current.label}}</view>
         <view class="product-qty">
           <view class="qty-btn {{qty ? '' : 'is-off'}}" data-delta="-1" bindtap="changeQty">−</view>
           <text class="qty-num">{{qty}}</text>
@@ -38,12 +78,14 @@
       <view class="spec-label">规格</view>
       <picker mode="selector" range="{{products}}" range-key="label" value="{{productIndex}}" bindchange="onSpecChange">
         <view class="spec-select">
-          <text class="spec-text">{{current.label}} · ¥{{memberPrice}}</text>
+          <text class="spec-text">{{current.label}} · {{chili ? "免费" : "¥" + memberPrice}}</text>
           <text wx:if="{{stock <= 0}}" class="spec-soldout">售罄</text>
           <van-icon name="arrow-down" size="12px" color="#8E8E93" />
         </view>
       </picker>
     </view>
+
+    </block>
 
     <view class="product-detail-section">
       <view class="product-detail-title">商品详情</view>
@@ -57,7 +99,7 @@
     </view>
 
     <!-- 操作区：跟随内容末尾，底部留出设备安全区 -->
-    <view class="product-actionbar">
+    <view wx:if="{{!fuwang}}" class="product-actionbar">
       <view class="product-action" bindtap="goHome">
         <van-icon name="wap-home-o" size="22px" color="#555555" />
         <text>首页</text>
@@ -75,3 +117,4 @@
     </view>
   </block>
 </scroll-view>
+</view>

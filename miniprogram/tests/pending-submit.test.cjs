@@ -10,7 +10,7 @@ function fixture() {
   let page
   let result = () => Promise.reject(new Error('response lost'))
   vm.runInNewContext(fs.readFileSync(path.join(__dirname, '../pages/checkout/index.js'), 'utf8'), {
-    require: () => ({ ensureLogin: () => Promise.resolve(), post: (_url, command) => { calls.push(JSON.parse(JSON.stringify(command))); return result() } }),
+    require: name => name.includes('jxc-stores') ? require('../utils/jxc-stores') : ({ ensureLogin: () => Promise.resolve(), get: () => Promise.resolve({ errno: 0, data: { haibinPickupEnabled: true } }), post: (_url, command) => { calls.push(JSON.parse(JSON.stringify(command))); return result() } }),
     Page: value => { page = value },
     wx: {
       getStorageSync: key => storage.get(key),
@@ -53,4 +53,16 @@ test('server failure retains pending request; explicit rejection clears it', asy
   await settle()
   assert.deepEqual(f.calls[1], f.calls[0])
   assert.equal(f.storage.has('jxc.pendingSubmit'), false)
+})
+
+test('pending Haibin order replays with its original store', async () => {
+  const f = fixture()
+  f.page.data.shop = require('../utils/jxc-stores').getStore('haibin')
+  f.page.submit()
+  await settle()
+  f.page.onLoad({ storeCode: 'zhengyuan', mode: 'delivery' })
+  assert.equal(f.page.data.shop.code, 'haibin')
+  await f.page.submit()
+  assert.equal(f.calls[0].storeCode, 'haibin')
+  assert.deepEqual(f.calls[1], f.calls[0])
 })

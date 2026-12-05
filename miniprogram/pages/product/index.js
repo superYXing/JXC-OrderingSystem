@@ -1,5 +1,7 @@
+const { syncTheme } = require('../../utils/jxc-theme')
 const api = require('../../utils/jxc-api')
 const { localizePreviewMedia } = require('../../utils/jxc-media')
+const { CHILI_GOODS_SN, CHILI_LIMIT, confirmAdd, selectCartLine } = require('../../utils/jxc-cart-options')
 const PLACEHOLDER = '/images/goods-placeholder.png'
 
 function money(value) {
@@ -53,6 +55,7 @@ function galleryOf(info, products) {
 
 Page({
   data: {
+    fuwang: false,
     goodsId: 0,
     loading: true,
     error: '',
@@ -68,9 +71,12 @@ Page({
     memberApplied: false,
     stock: 0,
     qty: 0,
+    draftQuantity: 1,
+    draftCut: '',
     cartCount: 0,
     detailBlocks: [],
-    cartLineId: 0,
+    skuCartLines: [],
+    chili: false,
     busy: false
   },
 
@@ -90,6 +96,7 @@ Page({
   },
 
   onShow() {
+    syncTheme(this, wx, { native: true, lightNavigation: true, classic: '#FFFFFF' })
     if (this.hasShown && this.data.goodsId) this.refreshCart()
     this.hasShown = true
   },
@@ -118,6 +125,8 @@ Page({
         const next = {
           loading: false,
           name: info.name || '',
+          chili: info.goodsSn === CHILI_GOODS_SN,
+          cutEnabled: info.cutEnabled === true,
           brief: info.brief || '',
           gallery: gallery.length ? gallery : [PLACEHOLDER],
           galleryIndex: 0,
@@ -148,7 +157,7 @@ Page({
     const product = this.data.products[index]
     if (!product) return
     const apply = (lines) => {
-      const line = (lines || []).find((item) => item.productId === product.id)
+      const skuCartLines = (lines || []).filter((item) => item.productId === product.id)
       this.setData({
         productIndex: index,
         current: product,
@@ -156,8 +165,8 @@ Page({
         listPrice: product.listPrice,
         memberApplied: product.memberApplied,
         stock: product.stock,
-        qty: line ? Number(line.number) : 0,
-        cartLineId: line ? line.id : 0
+        qty: skuCartLines.reduce((sum, line) => sum + Number(line.number), 0),
+        skuCartLines
       })
     }
     if (cartLines) {
@@ -216,57 +225,107 @@ Page({
     }
   },
 
-  changeQty(e) {
-    const delta = Number(e.currentTarget.dataset.delta)
-    const product = this.data.current
-    if (!product || this.data.busy) return
-    const next = this.data.qty + delta
-    if (next < 0) return
-    if (delta > 0 && next > product.stock) {
-      wx.showToast({ title: '该规格库存不足', icon: 'none' })
+  onThemeSpec(e) {
+    if (this.data.busy) return
+    this.setData({ draftQuantity: 1, draftCut: '' })
+    this.selectProduct(Number(e.currentTarget.dataset.index))
+  },
+
+  onThemeCut(e) {
+    if (!this.data.busy) this.setData({ draftCut: e.currentTarget.dataset.cut })
+  },
+
+  onThemeQuantity(e) {
+    const { draftQuantity, stock, qty, chili, busy } = this.data
+    if (busy) return
+    const limit = Math.max(1, Math.min(stock, chili ? CHILI_LIMIT : stock) - qty)
+    const next = Math.max(1, Math.min(limit, draftQuantity + Number(e.currentTarget.dataset.delta)))
+    this.setData({ draftQuantity: next })
+  },
+
+  async addThemeProduct() {
+    const { current, goodsId, draftQuantity, draftCut, qty, chili, cutEnabled, busy } = this.data
+    if (busy || !current) return
+    if (qty + draftQuantity > current.stock || (chili && qty + draftQuantity > CHILI_LIMIT)) {
+      wx.showToast({ title: chili ? '辣椒面每单最多 5 包' : '该规格库存不足', icon: 'none' })
+      return
+    }
+    if (cutEnabled && !chili && !draftCut) {
+      wx.showToast({ title: '请选择是否需要切开', icon: 'none' })
       return
     }
     this.setData({ busy: true })
-    const done = () => {
+    try {
+      const option = await confirmAdd(wx, chili, false)
+      if (!option) return
+      if (cutEnabled && !chili) option.cutRequested = draftCut === 'yes'
+      await api.ensureLogin()
+      const res = await api.post('/wx/cart/add', { goodsId, productId: current.id, number: draftQuantity, ...option })
+      if (res.errno !== 0) {
+        wx.showToast({ title: res.errmsg || '加入失败', icon: 'none' })
+        return
+      }
+      this.setData({ draftQuantity: 1, draftCut: '' })
+      wx.showToast({ title: '已加入购物车', icon: 'success' })
+    } catch (_) {
+      wx.showToast({ title: '加入结果待确认，请查看购物车', icon: 'none' })
+    } finally {
+      await this.refreshCart()
       this.setData({ busy: false })
-      this.refreshCart()
     }
-    if (next === 0 && this.data.cartLineId) {
-      api.post('/wx/cart/delete', { productIds: [product.id] })
-        .then((res) => {
-          if (res.errno !== 0) wx.showToast({ title: res.errmsg || '操作失败', icon: 'none' })
-        })
-        .catch(() => wx.showToast({ title: '连不上后端', icon: 'none' }))
-        .then(done)
+  },
+
+  async changeQty(e) {
+    const delta = Number(e.currentTarget.dataset.delta)
+    const product = this.data.current
+    if (!product || this.data.busy || ![1, -1].includes(delta)) return
+    if (delta < 0 && !this.data.qty) return
+    if (delta > 0 && this.data.qty >= product.stock) {
+      wx.showToast({ title: '该规格库存不足', icon: 'none' })
       return
     }
-    const payload = { goodsId: this.data.goodsId, productId: product.id, number: next }
-    // 先登录再发请求：api.post 是立即执行的，不能提前建 promise
-    api.ensureLogin()
-      .then(() => (this.data.cartLineId
-        ? api.post('/wx/cart/update', Object.assign({ id: this.data.cartLineId }, payload))
-        : api.post('/wx/cart/add', { goodsId: this.data.goodsId, productId: product.id, number: 1 })))
-      .then((res) => {
-        if (res.errno === 0) return
-        if (res.errno === 501) {
-          wx.showToast({ title: '请先登录后再下单', icon: 'none' })
-          return
-        }
-        wx.showToast({ title: res.errmsg || '操作失败', icon: 'none' })
-      })
-      .catch(() => wx.showToast({ title: '连不上后端', icon: 'none' }))
-      .then(done)
+    if (delta > 0 && this.data.chili && this.data.qty >= CHILI_LIMIT) {
+      wx.showToast({ title: '辣椒面每单最多 5 包', icon: 'none' })
+      return
+    }
+
+    this.setData({ busy: true })
+    let changed = false
+    try {
+      let res
+      if (delta > 0) {
+        const option = await confirmAdd(wx, this.data.chili, this.data.cutEnabled)
+        if (!option) return
+        await api.ensureLogin()
+        changed = true
+        res = await api.post('/wx/cart/add', { goodsId: this.data.goodsId, productId: product.id, number: 1, ...option })
+      } else {
+        const line = await selectCartLine(wx, this.data.skuCartLines)
+        if (!line) return
+        changed = true
+        const number = Number(line.number) - 1
+        res = number === 0
+          ? await api.post('/wx/cart/delete', { cartIds: [line.id] })
+          : await api.post('/wx/cart/update', { id: line.id, goodsId: this.data.goodsId, productId: product.id, number })
+      }
+      if (res.errno !== 0) wx.showToast({ title: res.errmsg || '操作失败', icon: 'none' })
+    } catch (_) {
+      wx.showToast({ title: '连不上后端', icon: 'none' })
+    } finally {
+      if (changed) await this.refreshCart()
+      this.setData({ busy: false })
+    }
   },
 
   refreshCart() {
-    api.get('/wx/cart/index', {}, { noRelogin: true })
+    return api.get('/wx/cart/index', {}, { noRelogin: true })
       .then((res) => {
         const lines = (res && res.errno === 0 && res.data && res.data.cartList) || []
         const product = this.data.current
-        const line = product ? lines.find((item) => item.productId === product.id) : null
+        const skuCartLines = product ? lines.filter((item) => item.productId === product.id) : []
         this.setData({
-          qty: line ? Number(line.number) : 0,
-          cartLineId: line ? line.id : 0,
+          qty: skuCartLines.reduce((sum, line) => sum + Number(line.number), 0),
+          skuCartLines,
           cartCount: lines.reduce((sum, item) => sum + Number(item.number || 0), 0)
         })
       })

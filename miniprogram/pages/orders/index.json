@@ -1,12 +1,19 @@
 {
-  "navigationBarTitleText": "订单",
-  "navigationBarBackgroundColor": "#FFFFFF",
+  "navigationBarTitleText": "我的订单",
+  "navigationBarBackgroundColor": "#F8E8DA",
   "navigationBarTextStyle": "black",
-  "backgroundColor": "#F7F7F7",
+  "backgroundColor": "#F5F2EE",
   "enablePullDownRefresh": true,
   "backgroundTextStyle": "dark",
   "usingComponents": {
+    "van-button": "@vant/weapp/button/index",
+    "van-action-sheet": "@vant/weapp/action-sheet/index",
+    "van-empty": "@vant/weapp/empty/index",
+    "van-icon": "@vant/weapp/icon/index",
     "van-loading": "@vant/weapp/loading/index",
-    "system-error": "/components/system-error/index"
-  }
+    "van-divider": "@vant/weapp/divider/index",
+    "system-error": "/components/system-error/index",
+    "jxc-titlebar": "/components/jxc-titlebar/index"
+  },
+  "navigationStyle": "custom"
 }

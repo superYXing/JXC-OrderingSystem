@@ -6,6 +6,8 @@
   "usingComponents": {
     "van-icon": "@vant/weapp/icon/index",
     "van-loading": "@vant/weapp/loading/index",
-    "system-error": "/components/system-error/index"
-  }
+    "system-error": "/components/system-error/index",
+    "jxc-titlebar": "/components/jxc-titlebar/index"
+  },
+  "navigationStyle": "custom"
 }

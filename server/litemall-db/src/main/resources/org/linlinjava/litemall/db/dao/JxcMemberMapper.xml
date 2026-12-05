@@ -6,7 +6,7 @@
 -->
 <mapper namespace="org.linlinjava.litemall.db.dao.JxcMemberMapper">
 
-  <select id="selectProfile" resultType="org.linlinjava.litemall.db.domain.JxcMemberRow">
+  <sql id="profileByUser">
     select user_id      as userId,
            status,
            source,
@@ -18,7 +18,23 @@
            updated_at   as updatedAt
     from jxc_member_profile
     where user_id = #{userId}
+  </sql>
+
+  <select id="selectProfile" resultType="org.linlinjava.litemall.db.domain.JxcMemberRow">
+    <include refid="profileByUser"/>
   </select>
+
+  <select id="selectProfileForUpdate" resultType="org.linlinjava.litemall.db.domain.JxcMemberRow">
+    <include refid="profileByUser"/>
+    for update
+  </select>
+
+  <insert id="ensureDefaultProfile">
+    insert into jxc_member_profile (user_id, status, source, version, created_at, updated_at)
+    select id, 'ACTIVE', 'DEFAULT', 0, now(), now()
+    from litemall_user where id = #{userId} and deleted = 0
+    on duplicate key update version = jxc_member_profile.version
+  </insert>
 
   <insert id="insertProfile" parameterType="org.linlinjava.litemall.db.domain.JxcMemberRow">
     insert into jxc_member_profile (user_id, status, source, activated_at, expires_on, note, version,
@@ -85,7 +101,8 @@
            or u.mobile like concat('%', #{query}, '%'))
     </if>
     <if test="status == 'ACTIVE'">
-      and p.status = 'ACTIVE' and (p.expires_on is null or p.expires_on &gt;= curdate())
+      and (p.user_id is null or p.status = 'NORMAL'
+           or (p.status = 'ACTIVE' and (p.expires_on is null or p.expires_on &gt;= curdate())))
     </if>
     <if test="status == 'EXPIRED'">
       and ((p.status = 'ACTIVE' and p.expires_on is not null and p.expires_on &lt; curdate())
@@ -95,7 +112,7 @@
       and p.status = 'DISABLED'
     </if>
     <if test="status == 'NORMAL'">
-      and (p.user_id is null or p.status = 'NORMAL')
+      and 1 = 0
     </if>
   </sql>
 
@@ -104,7 +121,7 @@
            u.nickname            as nickname,
            u.avatar              as avatar,
            u.mobile              as mobile,
-           coalesce(p.status, 'NORMAL') as status,
+           coalesce(nullif(p.status, 'NORMAL'), 'ACTIVE') as status,
            p.source              as source,
            p.activated_at        as activatedAt,
            p.expires_on          as expiresOn,
@@ -125,7 +142,7 @@
            u.nickname            as nickname,
            u.avatar              as avatar,
            u.mobile              as mobile,
-           coalesce(p.status, 'NORMAL') as status,
+           coalesce(nullif(p.status, 'NORMAL'), 'ACTIVE') as status,
            p.source              as source,
            p.activated_at        as activatedAt,
            p.expires_on          as expiresOn,

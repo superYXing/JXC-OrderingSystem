@@ -8,7 +8,7 @@ import org.linlinjava.litemall.admin.jxc.JxcResponseCode;
 import org.linlinjava.litemall.admin.vo.CatVo;
 import org.linlinjava.litemall.admin.vo.JxcProductView;
 import org.linlinjava.litemall.core.jxc.JxcPricingService;
-import org.linlinjava.litemall.core.jxc.MemberProfile;
+import org.linlinjava.litemall.core.jxc.JxcCartOptions;
 import org.linlinjava.litemall.core.qcode.QCodeService;
 import org.linlinjava.litemall.core.util.ResponseUtil;
 import org.linlinjava.litemall.db.dao.JxcCatalogMapper;
@@ -69,7 +69,12 @@ public class AdminGoodsService {
 
     public Object list(Integer goodsId, String goodsSn, String name,
                        Integer page, Integer limit, String sort, String order) {
-        List<LitemallGoods> goodsList = goodsService.querySelective(goodsId, goodsSn, name, page, limit, sort, order);
+        return listByCategory(goodsId, goodsSn, name, null, page, limit, sort, order);
+    }
+
+    public Object listByCategory(Integer goodsId, String goodsSn, String name, Integer categoryId,
+                       Integer page, Integer limit, String sort, String order) {
+        List<LitemallGoods> goodsList = goodsService.queryAdmin(goodsId, goodsSn, name, categoryId, page, limit, sort, order);
         return ResponseUtil.okList(goodsList);
     }
 
@@ -141,7 +146,7 @@ public class AdminGoodsService {
                 return ResponseUtil.badArgument();
             }
             BigDecimal price = product.getPrice();
-            if (price == null || price.compareTo(BigDecimal.ZERO) <= 0) {
+            if (price == null || (JxcCartOptions.isChili(goodsSn) ? price.signum() != 0 : price.signum() <= 0)) {
                 return ResponseUtil.badArgumentValue();
             }
             if (price.scale() > 2) {
@@ -211,6 +216,14 @@ public class AdminGoodsService {
         // 锁顺序：guard → goods → SKU（id 升序）
         if (catalogMapper.lockCatalogGuard() == null) {
             return ResponseUtil.serious();
+        }
+        var categoryIds = goodsAllinone.getCategoryIds();
+        if (categoryIds != null) {
+            if (categoryIds.isEmpty() || categoryIds.stream().anyMatch(id -> id == null || id <= 0
+                    || catalogMapper.countActiveCategory(id) == 0)) {
+                return ResponseUtil.badArgumentValue();
+            }
+            goods.setCategoryId(categoryIds.getFirst());
         }
         if (catalogMapper.lockGoods(goodsId) == null) {
             return ResponseUtil.badArgumentValue();
@@ -309,6 +322,7 @@ public class AdminGoodsService {
             }
         }
 
+        saveExtraCategories(goods.getId(), categoryIds);
         return ResponseUtil.ok();
     }
 
@@ -408,7 +422,15 @@ public class AdminGoodsService {
         specificationService.deleteByGid(gid);
         attributeService.deleteByGid(gid);
         productService.deleteByGid(gid);
+        catalogMapper.deleteExtraCategories(gid);
         return ResponseUtil.ok();
+    }
+
+    private void saveExtraCategories(int goodsId, List<Integer> categoryIds) {
+        if (categoryIds == null) return;
+        catalogMapper.deleteExtraCategories(goodsId);
+        categoryIds.stream().distinct().skip(1)
+                .forEach(id -> catalogMapper.insertExtraCategory(goodsId, id));
     }
 
     @Transactional(rollbackFor = Exception.class)
@@ -431,6 +453,14 @@ public class AdminGoodsService {
         if (catalogMapper.lockCatalogGuard() == null) {
             return ResponseUtil.serious();
         }
+        var categoryIds = goodsAllinone.getCategoryIds();
+        if (categoryIds != null) {
+            if (categoryIds.isEmpty() || categoryIds.stream().anyMatch(id -> id == null || id <= 0
+                    || catalogMapper.countActiveCategory(id) == 0)) {
+                return ResponseUtil.badArgumentValue();
+            }
+            goods.setCategoryId(categoryIds.getFirst());
+        }
         String name = goods.getName();
         if (goodsService.checkExistByName(name)) {
             return ResponseUtil.fail(GOODS_NAME_EXIST, "商品名已经存在");
@@ -446,7 +476,9 @@ public class AdminGoodsService {
         goods.setRetailPrice(lowestPrice(initialProducts));
 
         // 商品基本信息表litemall_goods
+        goods.setCutEnabled(JxcCartOptions.allowsCut(goods.getGoodsSn(), goods.getCutEnabled()));
         goodsService.add(goods);
+        saveExtraCategories(goods.getId(), categoryIds);
 
         //将生成的分享图片地址写入数据库
         try {
@@ -551,7 +583,7 @@ public class AdminGoodsService {
             view.setId(product.getId());
             view.setSpecifications(product.getSpecifications());
             view.setPrice(product.getPrice());
-            view.setMemberPrice(pricingService.resolvePrice(product.getPrice(), (MemberProfile) null).getMemberPrice());
+            view.setMemberPrice(pricingService.resolveGoodsPrice(goods.getGoodsSn(), product.getPrice(), null).getMemberPrice());
             view.setNumber(product.getNumber());
             view.setUrl(product.getUrl());
             view.setDeleted(product.getDeleted());
@@ -572,6 +604,10 @@ public class AdminGoodsService {
         data.put("products", productViews);
         data.put("attributes", attributes);
         data.put("categoryIds", categoryIds);
+        var assigned = new java.util.LinkedHashSet<Integer>();
+        if (category != null) assigned.add(categoryId);
+        assigned.addAll(catalogMapper.selectExtraCategoryIds(id));
+        data.put("assignedCategoryIds", assigned);
         data.put("version", catalogMapper.readGoodsVersion(id));
 
         return ResponseUtil.ok(data);

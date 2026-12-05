@@ -44,8 +44,8 @@ public class JxcMemberLifecycleTest {
     private static final java.util.concurrent.atomic.AtomicInteger USER_SEQ =
             new java.util.concurrent.atomic.AtomicInteger();
     private static final ZoneId ZONE = ZoneId.of("Asia/Shanghai");
-    /** 使用隔离库已配置的测试共享码。 */
-    private static final String SHARED_CODE = System.getenv().getOrDefault("JXC_TEST_MEMBER_CODE", "TEST-MEMBER-CODE");
+    /** 与迁移预置的固定共享码一致。 */
+    private static final String SHARED_CODE = "JXC1001";
 
     @Autowired
     private JxcMemberService memberService;
@@ -82,82 +82,37 @@ public class JxcMemberLifecycleTest {
         }
     }
 
-    // ------------------------------------------------------------------ 1. 共享码激活
-
     @Test
-    public void normalUserActivatesWithSharedCode() {
-        int userId = createUser();
-        MemberProfile before = memberService.currentProfile(userId, clockAt("2026-11-02T10:00:00"));
-        assertEquals("NORMAL", before.getStatus());
-        assertFalse(before.isMember(), "未激活用户不是会员");
-        assertNull(before.getDiscountRate(), "非会员不返回折扣率");
-
-        assertErrno(0, memberService.activateByCode(userId, SHARED_CODE, "req-" + RUN_ID + "-1"));
-
-        MemberProfile after = memberService.currentProfile(userId, clockAt("2026-11-02T10:01:00"));
-        assertEquals("ACTIVE", after.getStatus());
-        assertEquals("CODE", after.getSource());
-        assertTrue(after.isMember());
-        assertEquals(0, new java.math.BigDecimal("0.88").compareTo(after.getDiscountRate()));
-        assertNull(after.getExpiresOn(), "共享码激活默认长期");
-        assertNotNull(after.getActivatedAt());
-    }
-
-    @Test
-    public void sharedCodeWorksForMultipleUsers() {
-        int first = createUser();
-        int second = createUser();
-
-        assertErrno(0, memberService.activateByCode(first, SHARED_CODE, "req-" + RUN_ID + "-m1"));
-        assertErrno(0, memberService.activateByCode(second, SHARED_CODE, "req-" + RUN_ID + "-m2"));
-
-        assertTrue(memberService.currentProfile(first, clockAt("2026-11-02T10:00:00")).isMember());
-        assertTrue(memberService.currentProfile(second, clockAt("2026-11-02T10:00:00")).isMember());
-    }
-
-    @Test
-    public void wrongCodeIsRejected() {
-        int userId = createUser();
-        assertErrno(9002, memberService.activateByCode(userId, "NOT-THE-CODE", "req-" + RUN_ID + "-bad"));
-        assertEquals("NORMAL", memberService.currentProfile(userId, clockAt("2026-11-02T10:00:00")).getStatus());
-    }
-
-    // ------------------------------------------------------------------ 2. 重复激活幂等
-
-    @Test
-    public void repeatedActivationIsIdempotent() {
-        int userId = createUser();
-        assertErrno(0, memberService.activateByCode(userId, SHARED_CODE, "req-" + RUN_ID + "-i1"));
-        MemberProfile first = memberService.currentProfile(userId, clockAt("2026-11-02T10:00:00"));
-
-        // 同一个 requestId 重放
-        assertErrno(0, memberService.activateByCode(userId, SHARED_CODE, "req-" + RUN_ID + "-i1"));
-        // 新 requestId，但已经是 ACTIVE
-        assertErrno(0, memberService.activateByCode(userId, SHARED_CODE, "req-" + RUN_ID + "-i2"));
-
-        MemberProfile second = memberService.currentProfile(userId, clockAt("2026-11-02T10:05:00"));
-        assertEquals(first.getActivatedAt(), second.getActivatedAt(), "重复激活不能改变首次激活时间");
-        Integer successCount = jdbcTemplate.queryForObject(
-                "select count(*) from jxc_member_audit where user_id = ? and action = 'ACTIVATE' and result = 'OK'",
-                Integer.class, userId);
-        assertEquals(Integer.valueOf(1), successCount, "重复请求只能产生一条成功记录");
+    public void newAndLegacyNormalUsersAreMembersWithoutActivation() {
+        int newUser = createUser();
+        int legacyUser = createUser();
+        jdbcTemplate.update("insert into jxc_member_profile (user_id, status, created_at, updated_at) values (?, 'NORMAL', now(), now())",
+                legacyUser);
+        for (int userId : new int[]{newUser, legacyUser}) {
+            MemberProfile profile = memberService.currentProfile(userId, clockAt("2026-11-02T10:00:00"));
+            assertTrue(profile.isMember());
+            assertEquals("DEFAULT", profile.getSource());
+            assertEquals(0, new java.math.BigDecimal("0.88").compareTo(profile.getDiscountRate()));
+            assertNull(profile.getExpiresOn());
+        }
+        assertEquals(2, ((Number) asMap(asMap(memberService.list(usernamePrefix(), "ACTIVE", 1, 10))
+                .get("data")).get("total")).intValue());
+        assertFalse(memberService.currentProfile(null, clockAt("2026-11-02T10:00:00")).isMember());
     }
 
     // ------------------------------------------------------------------ 3. 不可自助恢复
 
     @Test
-    public void disabledMemberCannotSelfRestore() {
+    public void merchantCanDisableDefaultMember() {
         int userId = createUser();
-        assertErrno(0, memberService.activateByAdmin(userId, null, "req-" + RUN_ID + "-a1", "tester", "后台开通"));
         Integer version = memberService.currentProfile(userId, clockAt("2026-11-02T10:00:00")).getVersion();
         assertErrno(0, memberService.disable(userId, version, "req-" + RUN_ID + "-d1", "tester", "欠费"));
 
-        assertErrno(9001, memberService.activateByCode(userId, SHARED_CODE, "req-" + RUN_ID + "-d2"));
         assertEquals("DISABLED", memberService.currentProfile(userId, clockAt("2026-11-02T10:00:00")).getStatus());
     }
 
     @Test
-    public void expiredMemberCannotSelfRestore() {
+    public void expiredMemberLosesDiscount() {
         int userId = createUser();
         LocalDate yesterday = LocalDate.parse("2026-11-01");
         assertErrno(0, memberService.activateByAdmin(userId, yesterday, "req-" + RUN_ID + "-e1", "tester", "短期"));
@@ -166,7 +121,6 @@ public class JxcMemberLifecycleTest {
         assertEquals("EXPIRED", profile.getStatus(), "过期由服务端实时计算");
         assertFalse(profile.isMember());
 
-        assertErrno(9001, memberService.activateByCode(userId, SHARED_CODE, "req-" + RUN_ID + "-e2"));
     }
 
     // ------------------------------------------------------------------ 4. 到期边界
@@ -231,12 +185,8 @@ public class JxcMemberLifecycleTest {
                                     || p.getName().toLowerCase().contains("userlevel")),
                     "服务不应接受客户端会员标志：" + method.getName());
         }
-        assertFalse(memberService.currentProfile(userId, clockAt("2026-11-02T10:00:00")).isMember());
+        assertTrue(memberService.currentProfile(userId, clockAt("2026-11-02T10:00:00")).isMember());
 
-        // 小程序激活请求体里没有 userId（小程序端参数来源由 wx 模块的契约测试覆盖）
-        assertFalse(Arrays.stream(org.linlinjava.litemall.core.jxc.MemberActivationCommand.class.getDeclaredFields())
-                        .anyMatch(f -> f.getName().equalsIgnoreCase("userId")),
-                "小程序激活请求体不能包含 userId");
     }
 
     // ------------------------------------------------------------------ 8. 共享码不外泄
@@ -244,7 +194,6 @@ public class JxcMemberLifecycleTest {
     @Test
     public void sharedCodeIsNotExposedByApiOrAudit() {
         int userId = createUser();
-        assertErrno(0, memberService.activateByCode(userId, SHARED_CODE, "req-" + RUN_ID + "-s1"));
 
         String profileJson = memberService.detail(userId).toString();
         assertFalse(profileJson.contains(SHARED_CODE), "会员资料接口不能返回共享码");

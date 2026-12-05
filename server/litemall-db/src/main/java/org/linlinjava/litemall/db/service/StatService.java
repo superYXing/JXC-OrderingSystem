@@ -4,6 +4,7 @@ import org.linlinjava.litemall.db.dao.StatMapper;
 import org.springframework.stereotype.Service;
 
 import jakarta.annotation.Resource;
+import java.time.LocalDate;
 import java.util.List;
 import java.util.Map;
 
@@ -23,5 +24,9 @@ public class StatService {
 
     public List<Map> statGoods() {
         return statMapper.statGoods();
+    }
+
+    public List<Map<String, Object>> paidOrdersByDay(LocalDate firstDay, LocalDate lastDay) {
+        return statMapper.paidOrdersByDay(firstDay.atStartOfDay(), lastDay.plusDays(1).atStartOfDay());
     }
 }

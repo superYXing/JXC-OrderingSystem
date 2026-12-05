@@ -164,7 +164,8 @@ for (const page of ALL_PAGES) {
   })
 }
 usedVant.forEach((v) => { pack += dirSize(path.join(ROOT, 'miniprogram_npm', v)) })
-for (const f of ['home-poster.jpg', 'service-card.jpg', 'goods-placeholder.png']) add(path.join(ROOT, 'images', f))
+for (const f of ['home-poster.webp', 'service-card.webp', 'goods-placeholder.png', 'service-qr.png', 'jxc-little-chef.webp']) add(path.join(ROOT, 'images', f))
+for (const f of fs.readdirSync(path.join(ROOT, 'images', 'fuwang'))) add(path.join(ROOT, 'images', 'fuwang', f))
 pack += dirSize(path.join(ROOT, 'images/tab'))
 pack += dirSize(path.join(ROOT, 'utils')) + dirSize(path.join(ROOT, 'i18n'))
 

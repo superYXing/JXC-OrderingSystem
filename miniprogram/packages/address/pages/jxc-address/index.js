@@ -1,5 +1,6 @@
+const { syncTheme } = require('../../../../utils/jxc-theme')
 const api = require('../../../../utils/jxc-api')
-const parseHelper = require('../../../../utils/jxc-address-parse')
+const parseHelper = require('../../libs/jxc-address-parse')
 const { fromLocation } = require('../../libs/jxc-map-address')
 let createParser = null
 try {
@@ -22,6 +23,7 @@ function requireSuccess(response) {
 
 Page({
   data: {
+    fuwang: false,
     addresses: [], form: null, loading: false, error: false, saving: false,
     // 结算进来时为 select：点地址即选中并返回，仍然可以新增/编辑/删除
     mode: 'manage',
@@ -39,12 +41,19 @@ Page({
       wx.setNavigationBarTitle({ title: '选择收货地址' })
     }
   },
-  onShow() { this.load() },
+  onShow() {
+    syncTheme(this, wx, { native: true, lightNavigation: true })
+    this.load()
+  },
   async load() {
     this.setData({ loading: true, error: false })
     try {
       const data = requireSuccess(await api.get('/wx/address/list'))
-      this.setData({ addresses: data.list })
+      const addresses = data.list.map(item => ({
+        ...item,
+        maskedTel: String(item.tel || '').replace(/^(\d{3})\d{4}(\d{4})$/, '$1****$2')
+      }))
+      this.setData({ addresses })
     } catch {
       this.setData({ error: true })
     } finally {
@@ -52,6 +61,36 @@ Page({
     }
   },
   add() { this.setData({ form: blank(), errors: {}, pasteText: '', candidates: [], candidateVisible: false, locationDirty: false }) },
+  importWechatAddress() {
+    if (this.data.saving || this.importingAddress) return
+    if (typeof wx.chooseAddress !== 'function') {
+      wx.showToast({ title: '微信地址暂不可用，可手动新增', icon: 'none' })
+      return
+    }
+    this.importingAddress = true
+    wx.chooseAddress({
+      success: (res) => {
+        const prefix = [res.provinceName, res.cityName, res.countyName]
+          .filter((item, index, values) => item && values.indexOf(item) === index).join('')
+        const street = String(res.streetName || '').trim()
+        const detail = String(res.detailInfoNew || res.detailInfo || '').trim()
+        const fullDetail = street && !detail.startsWith(street) ? street + detail : detail
+        const district = fromLocation({ address: prefix + fullDetail })
+        this.add()
+        this.setData({ form: Object.assign(blank(), district, {
+          name: String(res.userName || '').trim().slice(0, 32),
+          tel: String(res.telNumber || '').replace(/^\+?86[\s-]*/, '').replace(/[\s-]/g, ''),
+          addressDetail: (district.areaCode ? district.addressDetail : fullDetail).slice(0, 127)
+        }) })
+      },
+      fail: (err) => {
+        if (!/cancel/i.test(err && err.errMsg || '')) {
+          wx.showToast({ title: '无法导入，可手动新增地址', icon: 'none' })
+        }
+      },
+      complete: () => { this.importingAddress = false }
+    })
+  },
   edit(e) {
     const item = this.data.addresses[e.currentTarget.dataset.index]
     this.setData({
@@ -91,7 +130,11 @@ Page({
     const that = this
     const form = this.data.form
     if (!form) return
+    const point = form.latitude != null && form.longitude != null
+      ? { latitude: form.latitude, longitude: form.longitude }
+      : api.recentPosition()
     wx.chooseLocation({
+      ...point,
       success(res) {
         if (that.data.form !== form) return
         const address = fromLocation(res)
@@ -263,6 +306,7 @@ Page({
       this.setData({ saving: true })
       try {
         requireSuccess(await api.post('/wx/address/delete', { id }))
+        if (this.data.form?.id === id) this.setData({ form: null, errors: {} })
         await this.load()
       } catch (error) {
         wx.showToast({ title: error.message || '地址删除失败', icon: 'none' })

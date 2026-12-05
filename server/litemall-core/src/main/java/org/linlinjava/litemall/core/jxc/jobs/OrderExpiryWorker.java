@@ -14,7 +14,7 @@ import org.springframework.stereotype.Component;
  * - 幂等：JxcPayService.closeExpiredOrders 内部以订单状态 CAS 保证
  *   每张订单只关一次、库存只释放一次；worker 多实例/重复触发安全。
  * - 可通过 jxc.pay.expiry-worker=false 关闭（测试直接调 service 方法）。
- * - 频率 30 秒，远小于 15 分钟付款期限，关单延迟最多一个周期。
+ * - 每 30 秒扫描一次到期订单。
  */
 @Component
 @ConditionalOnProperty(name = "jxc.pay.expiry-worker", havingValue = "true", matchIfMissing = true)

@@ -3,6 +3,8 @@ package org.linlinjava.litemall.wx.web;
 import cn.binarywang.wx.miniapp.api.WxMaService;
 import cn.binarywang.wx.miniapp.bean.WxMaJscode2SessionResult;
 import cn.binarywang.wx.miniapp.bean.WxMaPhoneNumberInfo;
+import me.chanjar.weixin.common.error.WxErrorException;
+import org.linlinjava.litemall.core.util.RegexUtil;
 import org.apache.commons.logging.Log;
 import org.apache.commons.logging.LogFactory;
 import org.linlinjava.litemall.core.util.JacksonUtil;
@@ -174,21 +176,51 @@ public class WxAuthController {
      */
     @PostMapping("bindPhone")
     public Object bindPhone(@LoginUser Integer userId, @RequestBody String body) {
-    	if (userId == null) {
-            return ResponseUtil.unlogin();
-        }
-    	LitemallUser user = userService.findById(userId);
+        if (userId == null) return ResponseUtil.unlogin();
+        if (body == null) return ResponseUtil.badArgument();
+        LitemallUser user = userService.findById(userId);
+        if (user == null) return ResponseUtil.unlogin();
+
+        String code = JacksonUtil.parseString(body, "code");
         String encryptedData = JacksonUtil.parseString(body, "encryptedData");
         String iv = JacksonUtil.parseString(body, "iv");
-        WxMaPhoneNumberInfo phoneNumberInfo = this.wxService.getUserService().getPhoneNoInfo(user.getSessionKey(), encryptedData, iv);
-        String phone = phoneNumberInfo.getPhoneNumber();
+        boolean withCode = StringUtils.hasText(code);
+        if (!withCode && (!StringUtils.hasText(encryptedData) || !StringUtils.hasText(iv)
+                || !StringUtils.hasText(user.getSessionKey()))) {
+            return ResponseUtil.badArgument();
+        }
+
+        WxMaPhoneNumberInfo phoneInfo;
+        try {
+            phoneInfo = withCode
+                    ? wxService.getUserService().getPhoneNoInfo(code)
+                    : wxService.getUserService().getPhoneNoInfo(user.getSessionKey(), encryptedData, iv);
+        } catch (WxErrorException e) {
+            int errorCode = e.getError() == null ? -1 : e.getError().getErrorCode();
+            logger.warn("微信手机号接口拒绝请求 errcode=" + errorCode);
+            return ResponseUtil.fail(502, errorCode == 40029 || errorCode == 40163
+                    ? "手机号授权已失效，请重新点击授权" : "无法获取微信手机号，请手动输入");
+        } catch (RuntimeException e) {
+            logger.warn("微信手机号接口处理失败 type=" + e.getClass().getSimpleName());
+            return ResponseUtil.fail(502, "无法获取微信手机号，请手动输入");
+        }
+        String phone = phoneInfo == null ? null : phoneInfo.getPurePhoneNumber();
+        if (phone == null && phoneInfo != null) phone = phoneInfo.getPhoneNumber();
+        if (phone == null || !RegexUtil.isMobileSimple(phone)) {
+            return ResponseUtil.fail(502, "无法获取微信手机号，请手动输入");
+        }
+
+        String localOpenId = localLoginService.resolvedOpenId();
+        if (localOpenId != null && localOpenId.equals(user.getWeixinOpenid())) {
+            // 本地调试身份由多次会话共用，只向本次已授权请求回填手机号。
+            return withCode ? ResponseUtil.ok(Map.of("mobile", phone)) : ResponseUtil.ok();
+        }
+
         LitemallUser phoneUpdate = new LitemallUser();
         phoneUpdate.setId(userId);
         phoneUpdate.setMobile(phone);
-        if (userService.updateById(phoneUpdate) == 0) {
-            return ResponseUtil.updatedDataFailed();
-        }
-        return ResponseUtil.ok();
+        if (userService.updateById(phoneUpdate) == 0) return ResponseUtil.updatedDataFailed();
+        return withCode ? ResponseUtil.ok(Map.of("mobile", phone)) : ResponseUtil.ok();
     }
 
     @PostMapping("logout")

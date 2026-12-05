@@ -21,6 +21,7 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
+import jakarta.annotation.Resource;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.math.BigDecimal;
@@ -64,6 +65,9 @@ public class JxcOrderSubmitService {
 
     public static final String MODE_PICKUP = "pickup";
     public static final String MODE_DELIVERY = "delivery";
+
+    @Resource
+    private JxcStores stores;
 
     @Autowired
     private JxcOrderMapper orderMapper;
@@ -132,6 +136,11 @@ public class JxcOrderSubmitService {
         if (!MODE_DELIVERY.equals(mode)) {
             mode = MODE_PICKUP;
         }
+        String requestedStore = JacksonUtil.parseString(body, "storeCode");
+        String storeCode = requestedStore == null ? JxcStores.ZHENGYUAN : requestedStore;
+        if (!JxcStores.ZHENGYUAN.equals(storeCode) && !JxcStores.HAIBIN.equals(storeCode)) {
+            return ResponseUtil.fail(401, "请选择有效门店");
+        }
         Integer addressId = JacksonUtil.parseInteger(body, "addressId");
         String message = JacksonUtil.parseString(body, "message");
         String contactPhone = JacksonUtil.parseString(body, "contactPhone");
@@ -148,10 +157,14 @@ public class JxcOrderSubmitService {
         //    恢复判断只依赖显式请求字段与成交快照，不依赖当前购物车内容）。
         JxcOrderSubmitRow priorClaim = orderMapper.selectSubmit(userId, submitKey);
         if (priorClaim != null) {
-            if (matchesExistingClaim(priorClaim, userId, mode, addressId, message, contactPhone, cartIds)) {
+            if (matchesExistingClaim(priorClaim, userId, mode, storeCode, addressId, message, contactPhone, cartIds)) {
                 return recoverOriginalOrder(priorClaim);
             }
             return JxcOrderCode.submitKeyConflict();
+        }
+
+        if (JxcStores.HAIBIN.equals(storeCode) && !stores.haibinPickupEnabled()) {
+            return ResponseUtil.fail(401, "海滨便民菜市场店暂未开放线上接单");
         }
 
         // 2. 营业时间（只拦新单；无副作用校验，失败无需回滚）
@@ -191,7 +204,7 @@ public class JxcOrderSubmitService {
                 return JxcOrderCode.quoteInvalid("缺少配送报价，请先获取报价");
             }
             try {
-                usableQuote = quoteService.validateUsable(userId, quoteId, address, preCarts);
+                usableQuote = quoteService.validateUsable(userId, quoteId, address, preCarts, storeCode);
             } catch (JxcSubmitException e) {
                 // 只读校验失败：无副作用直接转接口错误（事务外）
                 return ResponseUtil.fail(e.getErrno(), e.getMessage());
@@ -205,7 +218,7 @@ public class JxcOrderSubmitService {
         final JxcDeliveryQuote finalQuote = usableQuote;
         try {
             return transactionTemplate.execute(
-                    tx -> doSubmit(userId, submitKey, finalMode, finalAddressId, finalAddress, finalMobile,
+                    tx -> doSubmit(userId, submitKey, finalMode, storeCode, finalAddressId, finalAddress, finalMobile,
                             contactPhone, message, cartIds, finalQuote));
         } catch (JxcSubmitException e) {
             // 事务已整体回滚（含幂等认领），这里转为接口错误
@@ -227,9 +240,9 @@ public class JxcOrderSubmitService {
      *   不命中再按旧格式比，逐字一致即恢复；旧记录对电话变化天然不可辨别，属已知边界。
      */
     private boolean matchesExistingClaim(JxcOrderSubmitRow prior, Integer userId, String mode,
-                                         Integer addressId, String message, String contactPhone,
+                                         String storeCode, Integer addressId, String message, String contactPhone,
                                          List<Integer> cartIds) {
-        if (prior.getRequestHash() == null) {
+        if (prior.getRequestHash() == null || !storeCode.equals(JxcStores.orderStore(prior))) {
             return false;
         }
         String explicitHash = fingerprint(userId, mode, addressId, message, contactPhone, cartIds);
@@ -252,7 +265,7 @@ public class JxcOrderSubmitService {
     }
 
     /** 事务内执行体：认领 → 锁商品/SKU → 校验计价 → 消费报价 → 写单 → 扣库 → 清车 → 回填认领行。 */
-    private Object doSubmit(Integer userId, String submitKey, String mode, Integer addressId,
+    private Object doSubmit(Integer userId, String submitKey, String mode, String storeCode, Integer addressId,
                             LitemallAddress address, String mobile, String contactPhone,
                             String message, List<Integer> cartIds, JxcDeliveryQuote deliveryQuote) {
         // 5. 幂等认领前置：先占唯一键再写单；并发同键请求在这里被唯一索引串行化（R01）。
@@ -265,6 +278,7 @@ public class JxcOrderSubmitService {
         claim.setOrderId(0);
         claim.setOrderSn("");
         claim.setMode(mode);
+        claim.setStoreCode(storeCode);
         claim.setAddTime(LocalDateTime.now(clock));
         try {
             orderMapper.insertSubmit(claim);
@@ -272,7 +286,7 @@ public class JxcOrderSubmitService {
             // 认领方事务已结束（提交或回滚）。用当前读回查，普通一致性读受本事务
             // 快照影响可能看不到刚提交的行（R01 复现时"输家误报 9020"的根因）。
             JxcOrderSubmitRow existing = orderMapper.selectSubmitForUpdate(userId, submitKey);
-            if (existing != null && matchesExistingClaim(existing, userId, mode, addressId,
+            if (existing != null && matchesExistingClaim(existing, userId, mode, storeCode, addressId,
                     message, contactPhone, cartIds)) {
                 return recoverOriginalOrder(existing);
             }
@@ -334,12 +348,15 @@ public class JxcOrderSubmitService {
             BigDecimal goodsAmount = BigDecimal.ZERO;
             BigDecimal listAmount = BigDecimal.ZERO;
             boolean anyMember = false;
+            int chiliQuantity = 0;
 
             for (LitemallCart cart : carts) {
                 JxcSkuSaleRow sku = skuRows.get(cart.getProductId());
+                JxcGoodsSaleRow goods = goodsRows.get(cart.getGoodsId());
                 PriceQuote quote = quoteByProduct.computeIfAbsent(cart.getProductId(),
-                        pid -> pricingService.resolvePrice(skuRows.get(pid).getPrice(), profile));
+                        pid -> pricingService.resolveGoodsPrice(goods.getGoodsSn(), sku.getPrice(), profile));
                 int number = cart.getNumber() == null ? 0 : cart.getNumber();
+                if (JxcCartOptions.isChili(goods.getGoodsSn())) chiliQuantity += number;
                 qtyByProduct.merge(cart.getProductId(), number, Integer::sum);
                 BigDecimal lineAmount = pricingService.lineAmount(quote, number);
                 goodsAmount = goodsAmount.add(lineAmount);
@@ -348,6 +365,9 @@ public class JxcOrderSubmitService {
                 lines.add(new PreparedLine(cart, goodsRows.get(cart.getGoodsId()), sku, quote,
                         number, lineAmount));
             }
+
+            String seasoningError = JxcCartOptions.seasoningError(chiliQuantity, goodsAmount.signum() > 0);
+            if (seasoningError != null) throw new JxcSubmitException(JxcOrderCode.STATE_NOT_ALLOWED, seasoningError);
 
             // 库存预检：以锁后数量为准，按合并后的总量判断（同一 SKU 多行合并）
             for (Map.Entry<Integer, Integer> en : qtyByProduct.entrySet()) {
@@ -363,7 +383,7 @@ public class JxcOrderSubmitService {
                 // R04：事务内 FOR UPDATE 重校验并 CAS 转 USED；失败抛异常整体回滚（含幂等认领）。
                 // 运费快照 = 报价金额（整数分转 BigDecimal），不再使用政策固定运费。
                 JxcDeliveryQuote consumed = quoteService.lockAndConsume(userId, deliveryQuote.getId(),
-                        address, carts, LocalDateTime.now(clock));
+                        address, carts, LocalDateTime.now(clock), storeCode);
                 freight = BigDecimal.valueOf(consumed.getAmountFen(), 2);
             } else {
                 freight = BigDecimal.ZERO;
@@ -411,7 +431,9 @@ public class JxcOrderSubmitService {
                         ? line.goods.getPicUrl() : line.sku.getUrl());
                 orderGoods.setPrice(line.quote.getUnitPrice());
                 orderGoods.setNumber((short) line.number);
-                orderGoods.setSpecifications(line.cart.getSpecifications());
+                orderGoods.setSpecifications(JxcCartOptions.allowsCut(line.goods.getGoodsSn(), line.goods.getCutEnabled())
+                        ? line.cart.getSpecifications()
+                        : JxcCartOptions.withoutCutOption(line.cart.getSpecifications()));
                 orderGoods.setAddTime(LocalDateTime.now(clock));
                 orderGoodsService.add(orderGoods);
                 orderMapper.updateOrderGoodsSnapshot(orderGoods.getId(), priceType, line.quote.getListPrice());

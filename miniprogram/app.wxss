@@ -1,7 +1,6 @@
 page {
-  font-family: -apple-system, BlinkMacSystemFont, 'Helvetica Neue', Helvetica,
-    Segoe UI, Arial, Roboto, 'PingFang SC', 'Hiragino Sans GB', 'Microsoft Yahei',
-    sans-serif;
+  font-family: -apple-system, BlinkMacSystemFont, 'PingFang SC', 'HarmonyOS Sans SC',
+    'Noto Sans CJK SC', Roboto, 'Microsoft YaHei', 'Segoe UI', sans-serif;
 }
 page,view,image,input {
   display: block;

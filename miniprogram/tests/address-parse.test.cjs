@@ -2,7 +2,7 @@ const { test } = require('node:test')
 const assert = require('node:assert/strict')
 const path = require('node:path')
 
-const parseHelper = require('../utils/jxc-address-parse')
+const parseHelper = require('../packages/address/libs/jxc-address-parse')
 const { createParser, PARSER_VERSION } = require('../packages/address/libs/smart-parse/index.js')
 
 const parser = createParser()

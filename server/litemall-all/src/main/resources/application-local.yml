@@ -22,11 +22,19 @@ spring:
 #   2. openid 固定，不按 code 派生，否则每次 wx.login 都会新建用户；
 #   3. 缺 userInfo 仍按参数错误拒绝，兜底不放宽任何校验。
 jxc:
+  order:
+    revised-flow: ${JXC_ORDER_REVISED_FLOW:true}
+  map:
+    key: ${JXC_MAP_KEY:}
+    shop-point: ${JXC_MAP_SHOP_POINT:}
   print:
     feie-enabled: ${JXC_PRINT_FEIE_ENABLED:false}
     feie-user: ${JXC_PRINT_FEIE_USER:}
     feie-ukey: ${JXC_PRINT_FEIE_UKEY:}
     feie-sn: ${JXC_PRINT_FEIE_SN:}
+    feie-haibin-sn: ${JXC_PRINT_FEIE_HAIBIN_SN:}
+  store:
+    haibin-enabled: ${JXC_STORE_HAIBIN_ENABLED:false}
   local-login:
     enabled: ${JXC_LOCAL_LOGIN:true}
     open-id: local_dev_openid
@@ -34,6 +42,15 @@ jxc:
   # cloud/生产 profile 不配置即为关闭；关闭时 /wx/order/pay/confirm 返回 9030。
   pay:
     mock-enabled: ${JXC_PAY_MOCK:true}
+    wechat-enabled: ${JXC_WXPAY_ENABLED:false}
+    merchant-id: ${JXC_WXPAY_MCHID:}
+    merchant-serial: ${JXC_WXPAY_MERCHANT_SERIAL:}
+    private-key-base64: ${JXC_WXPAY_PRIVATE_KEY_BASE64:}
+    api-v3-key: ${JXC_WXPAY_API_V3_KEY:}
+    public-key-id: ${JXC_WXPAY_PUBLIC_KEY_ID:}
+    public-key-base64: ${JXC_WXPAY_PUBLIC_KEY_BASE64:}
+    payment-notify-url: ${JXC_WXPAY_PAYMENT_NOTIFY_URL:}
+    refund-notify-url: ${JXC_WXPAY_REFUND_NOTIFY_URL:}
     # 超时关单扫描周期（秒）由 OrderExpiryWorker 固定 30s；此开关可整体关闭 worker
     expiry-worker: true
   # R04 本地模拟配送网关（仅本 profile 打开）：验证报价/失效/不可达，不产生真实配送请求。
@@ -62,6 +79,11 @@ jxc:
 # 默认用局域网 IP：手机真机和电脑模拟器都能访问；localhost/127.0.0.1 在真机上指手机自己。
 # IP 变了不用改代码：设环境变量 JXC_STORAGE_ADDRESS 即可覆盖。
 litemall:
+  wx:
+    app-id: ${LITEMALL_WX_APP_ID:local-dev}
+    app-secret: ${LITEMALL_WX_APP_SECRET:}
+    api-host-url: ${JXC_WECHAT_API_HOST:https://api2.weixin.qq.com}
+    stable-access-token: true
   storage:
     local:
       address: ${JXC_STORAGE_ADDRESS:http://192.168.1.103:18080/wx/storage/fetch/}

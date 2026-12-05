@@ -56,9 +56,14 @@ public class AdminOrderService {
     private LitemallCouponUserService couponUserService;
 
     public Object list(String nickname, String consignee, String orderSn, LocalDateTime start, LocalDateTime end, List<Short> orderStatusArray,
-                       Integer page, Integer limit, String sort, String order) {
-        Map<String, Object> data = (Map)orderService.queryVoSelective(nickname, consignee, orderSn, start, end, orderStatusArray, page, limit, sort, order);
+                       Integer page, Integer limit, String sort, String order, boolean refundReviewPending) {
+        Map<String, Object> data = orderService.queryVoSelective(nickname, consignee, orderSn, start, end,
+                orderStatusArray, page, limit, sort, order, refundReviewPending);
         return ResponseUtil.ok(data);
+    }
+
+    public Object workQueueCounts(LocalDateTime start, LocalDateTime end) {
+        return ResponseUtil.ok(orderService.workQueueCounts(start, end));
     }
 
     public Object detail(Integer id) {

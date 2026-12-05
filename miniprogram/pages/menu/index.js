@@ -1,6 +1,8 @@
+const { syncTheme } = require('../../utils/jxc-theme')
 const { localizePreviewMedia } = require('../../utils/jxc-media')
 const api = require('../../utils/jxc-api')
-const CONFIG = require('../../config.js')
+const { DEFAULT_STORE, stores, getStore, selectedStore, openStoreMap, validPosition, straightLineDistance } = require('../../utils/jxc-stores')
+const { CHILI_GOODS_SN, CHILI_LIMIT, confirmAdd, cutLabel, selectOne, selectCartLine } = require('../../utils/jxc-cart-options')
 
 /** 分类栏图标：原型用单字圆形图标，这里取分类名的第一个字。 */
 function iconOf(name) {
@@ -14,6 +16,7 @@ function money(value) {
   return num.toFixed(2)
 }
 
+const SHOP_NOTICE = '老汤慢卤，每日现卤现卖，支持到店自取，宝坻城区内支持跑腿配送'
 const PLACEHOLDER = '/images/goods-placeholder.png'
 
 /**
@@ -22,7 +25,10 @@ const PLACEHOLDER = '/images/goods-placeholder.png'
  */
 Page({
   data: {
-    shop: CONFIG.shop,
+    fuwang: false,
+    shop: getStore(DEFAULT_STORE),
+    shopNotice: SHOP_NOTICE,
+    shopDistance: '',
     mode: 'pickup',
     categories: [],
     activeCategoryId: 0,
@@ -33,6 +39,7 @@ Page({
     cartCount: 0,
     cartTotal: '0.00',
     cartVisible: false,
+    cartUpdating: false,
     cartList: [],
     hasPendingOrder: false
   },
@@ -47,17 +54,21 @@ Page({
     this.loadCategories()
   },
 
-  onShow() {
+  async onShow() {
+    syncTheme(this, wx, { tab: true, native: true, lightNavigation: true, title: ['', '点单'] })
+    const shop = await selectedStore(api.currentPosition)
+    this.setData({ shop, shopDistance: '' })
     const pending = wx.getStorageSync('jxc.pendingSubmit')
     this.setData({ hasPendingOrder: !!(pending && pending.submitKey) })
     // 首页热区把点单方式写进 storage，这里取一次就清掉，避免下次进来还生效
     const mode = wx.getStorageSync('jxc.orderMode')
     if (mode === 'pickup' || mode === 'delivery') {
-      this.setData({ mode })
       wx.removeStorageSync('jxc.orderMode')
+      this.onMode({ currentTarget: { dataset: { mode } } })
     }
-    if (this.hasShown) this.loadGoods(this.data.activeCategoryId)
+    if (this.hasShown) this.loadCategories()
     this.hasShown = true
+    this.refreshShopDistance().catch(() => {})
     api.ensureLogin()
       .catch(() => {})
       .then(() => this.refreshCart())
@@ -84,12 +95,13 @@ Page({
         const categories = [{ id: 0, name: '全部', icon: '全' }].concat(
           levels.map((item) => ({ id: item.id, name: item.name, icon: iconOf(item.name) }))
         )
+        const activeCategory = categories.find((item) => item.id === this.data.activeCategoryId) || categories[0]
         this.setData({
           categories,
-          activeCategoryId: 0,
-          activeCategoryName: '全部商品'
+          activeCategoryId: activeCategory.id,
+          activeCategoryName: activeCategory.id ? activeCategory.name : '全部商品'
         })
-        this.loadGoods(0, done)
+        this.loadGoods(activeCategory.id, done)
       })
       .catch(() => {
         this.setData({ loading: false, error: '连不上后端，请确认服务已启动' })
@@ -114,6 +126,8 @@ Page({
         return {
           id: item.id,
           name: item.name,
+          chili: item.goodsSn === CHILI_GOODS_SN,
+          cutEnabled: item.cutEnabled === true,
           brief: item.brief || '',
           picUrl: item.picUrl || '',
           unit: item.unit || '份',
@@ -201,38 +215,44 @@ Page({
 
   // ------------------------------------------------------------------ 顶部交互
 
-  /** 自取/配送切换：选中态本身就是反馈，不再叠加 Toast。 */
   onMode(e) {
     const mode = e.currentTarget.dataset.mode
-    if (mode === this.data.mode) return
     this.setData({ mode })
   },
 
-  /** 门店位置：有可信坐标才开微信地图，否则只说明地址，不伪造坐标。 */
-  onLocate() {
-    const shop = this.data.shop || {}
-    const latitude = Number(shop.latitude)
-    const longitude = Number(shop.longitude)
-    if (isFinite(latitude) && isFinite(longitude) && latitude !== 0 && longitude !== 0) {
-      wx.openLocation({
-        latitude,
-        longitude,
-        name: shop.name || '',
-        address: shop.address || '',
-        scale: 18
-      })
-      return
+  onSwitchStore() {
+    const current = this.data.shop.code
+    wx.showActionSheet({
+      itemList: stores.map(store => store.branchName + (store.code === current ? '（当前）' : '')),
+      success: ({ tapIndex }) => {
+        const shop = stores[tapIndex]
+        if (!shop) return
+        this.setData({ shop, shopDistance: '' })
+        this.refreshShopDistance().catch(() => {})
+      }
+    })
+  },
+
+  async refreshShopDistance() {
+    const shop = this.data.shop
+    if (!validPosition(shop)) return
+    const position = await api.currentPosition()
+    if (this.data.shop.code !== shop.code) return
+    let shopDistance = ''
+    if (validPosition(position)) {
+      const metres = straightLineDistance(position, shop)
+      shopDistance = metres < 1000 ? Math.round(metres) + ' 米' : (metres / 1000).toFixed(1) + ' 公里'
     }
-    wx.showToast({ title: '门店地址：' + (shop.address || ''), icon: 'none' })
+    this.setData({ shopDistance })
+  },
+
+  onLocate() {
+    this.refreshShopDistance().catch(() => {})
+    openStoreMap(wx, this.data.shop)
   },
 
   onNotice() {
-    wx.showModal({
-      title: '商家公告',
-      content: '老汤慢卤，每日现卤现卖；售完商品次日补货',
-      showCancel: false,
-      confirmText: '知道了'
-    })
+    wx.showModal({ title: '商家公告', content: SHOP_NOTICE, showCancel: false, confirmText: '知道了' })
   },
 
   /** 点商品图/名称进入详情页（规格、图文、数量都在详情页）。 */
@@ -260,7 +280,7 @@ Page({
 
   // ------------------------------------------------------------------ 数量与购物车
 
-  /** 列表上的数量：同一商品多规格时合计，减号回详情页选规格。 */
+  /** 每次加一份都确认加工选项，减号按真实购物车行扣减。 */
   async changeQty(e) {
     const { index, delta } = e.currentTarget.dataset
     const item = this.data.goods[index]
@@ -268,48 +288,64 @@ Page({
     if (!item || this.cartChange || ![1, -1].includes(change)) return
 
     const lines = (this.data.cartList || []).filter(line => line.goodsId === item.id)
-    const line = lines[0]
-    if (change < 0 && !line) return
-    if (lines.length > 1) {
+    const currentQuantity = lines.reduce((sum, line) => sum + line.number, 0)
+    if (change < 0 && !currentQuantity) return
+    if (change < 0 && new Set(lines.map(line => line.productId)).size > 1) {
       this.openGoods(e)
       return
     }
+    if (change > 0 && item.chili && currentQuantity >= CHILI_LIMIT) {
+      wx.showToast({ title: '辣椒面每单最多 5 包', icon: 'none' })
+      return
+    }
 
-    const number = (line ? line.number : 0) + change
-    this.cartChange = { goodsId: item.id, number }
-    this.syncCartToGoods()
+    this.cartChange = { goodsId: item.id, number: currentQuantity }
+    let changed = false
     try {
+      let res
       if (change > 0) {
-        await api.ensureLogin()
         const products = await this.skuOf(item.id)
         if (!products.length) throw new Error('该商品暂无可售规格')
-        if (products.length > 1) {
-          wx.navigateTo({ url: '/pages/product/index?id=' + item.id })
+        if (products.length > 6) {
+          this.openGoods(e)
           return
         }
-        if (number > Number(products[0].number)) throw new Error('该规格库存不足')
-        if (line && line.productId !== products[0].id) throw new Error('商品规格已变化，请重试')
-        const payload = { goodsId: item.id, productId: products[0].id, number }
-        const res = line
-          ? await api.post('/wx/cart/update', { ...payload, id: line.id })
-          : await api.post('/wx/cart/add', payload)
-        if (res.errno !== 0) throw new Error(res.errmsg || '加入失败')
+        const product = await selectOne(wx, products, products.map(product =>
+          (Array.isArray(product.specifications) ? product.specifications.join(' / ') : '') || '默认规格'))
+        if (!product) return
+        const selectedQuantity = lines.filter(line => line.productId === product.id)
+          .reduce((sum, line) => sum + line.number, 0)
+        if (selectedQuantity >= Number(product.number)) throw new Error('该规格库存不足')
+        const option = await confirmAdd(wx, item.chili, item.cutEnabled)
+        if (!option) return
+
+        this.cartChange.number = currentQuantity + 1
+        this.syncCartToGoods()
+        changed = true
+        await api.ensureLogin()
+        res = await api.post('/wx/cart/add', { goodsId: item.id, productId: product.id, number: 1, ...option })
       } else {
-        const res = number === 0
-          ? await api.post('/wx/cart/delete', { productIds: [line.productId] })
+        const line = lines.length === 1 ? lines[0] : await selectCartLine(wx, lines)
+        if (!line) return
+        this.cartChange.number = currentQuantity - 1
+        this.syncCartToGoods()
+        changed = true
+        const number = line.number - 1
+        res = number === 0
+          ? await api.post('/wx/cart/delete', { cartIds: [line.id] })
           : await api.post('/wx/cart/update', { id: line.id, goodsId: item.id, productId: line.productId, number })
-        if (res.errno !== 0) throw new Error(res.errmsg || '操作失败')
       }
+      if (res.errno !== 0) throw new Error(res.errmsg || '操作失败')
     } catch (error) {
-      this.cartChange.number = line ? line.number : 0
-      this.syncCartToGoods()
+      this.cartChange.number = currentQuantity
+      if (changed) this.syncCartToGoods()
       delete this.skuCache[item.id]
       this.loadGoods(this.data.activeCategoryId)
       wx.showToast({ title: error.message || '操作失败', icon: 'none' })
     } finally {
-      await this.refreshCart()
+      if (changed) await this.refreshCart()
       this.cartChange = null
-      this.syncCartToGoods()
+      if (changed) this.syncCartToGoods()
     }
   },
 
@@ -341,6 +377,10 @@ Page({
           goodsId: line.goodsId,
           productId: line.productId,
           goodsName: line.goodsName,
+          cutLabel: cutLabel(line),
+          specLabel: Array.isArray(line.specifications)
+            ? line.specifications.filter(spec => spec && spec !== '切开：是' && spec !== '切开：否').join(' / ')
+            : '',
           number: Number(line.number || 0),
           amount: money(line.amount !== undefined ? line.amount : (line.price * line.number))
         }))
@@ -379,10 +419,39 @@ Page({
     this.setData({ cartVisible: !this.data.cartVisible })
   },
 
+  closeCart() {
+    this.setData({ cartVisible: false })
+  },
+
+  async changeCartLine(e) {
+    if (this.cartChange) return
+    const { id, delta } = e.currentTarget.dataset
+    const line = this.data.cartList.find(item => String(item.id) === String(id))
+    const change = Number(delta)
+    if (!line || ![1, -1].includes(change)) return
+    const number = line.number + change
+    this.cartChange = {}
+    this.setData({ cartUpdating: true })
+    try {
+      const result = number === 0
+        ? await api.post('/wx/cart/delete', { cartIds: [line.id] })
+        : await api.post('/wx/cart/update', {
+          id: line.id, goodsId: line.goodsId, productId: line.productId, number
+        })
+      if (result.errno !== 0) throw new Error(result.errmsg || '数量调整失败')
+    } catch (error) {
+      wx.showToast({ title: error.message || '数量调整失败', icon: 'none' })
+    } finally {
+      await this.refreshCart()
+      this.cartChange = null
+      this.setData({ cartUpdating: false })
+    }
+  },
+
   /** 清空是不可撤销的决策动作，先让顾客确认。 */
   clearCart() {
     if (this.cartChange) return
-    const ids = this.data.cartList.map((line) => line.productId)
+    const ids = Array.from(new Set(this.data.cartList.map((line) => line.productId)))
     if (!ids.length) {
       this.setData({ cartVisible: false })
       return
@@ -414,7 +483,8 @@ Page({
     this.openingCheckout = true
     this.setData({ cartVisible: false })
     wx.navigateTo({
-      url: '/pages/checkout/index?mode=' + this.data.mode,
+      url: '/pages/checkout/index?mode=' + this.data.mode
+        + (this.data.shop.code === DEFAULT_STORE ? '' : '&storeCode=' + this.data.shop.code),
       fail: () => wx.showToast({ title: '打不开结算页，请重试', icon: 'none' }),
       complete: () => { this.openingCheckout = false }
     })

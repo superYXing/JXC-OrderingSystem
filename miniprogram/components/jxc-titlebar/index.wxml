@@ -1,0 +1,8 @@
+<view class="nav {{styleMode}}" style="padding-top: {{statusHeight}}px;">
+  <view wx:if="{{styleMode === 'product'}}" class="nav-capsule-space" style="height: {{barHeight - 9}}px;" />
+  <view class="nav-row" style="height: {{styleMode === 'product' ? '94rpx' : barHeight + 'px'}};">
+    <button wx:if="{{back}}" class="nav-back" bindtap="goBack" aria-label="返回"><view class="nav-arrow" /></button>
+    <image wx:if="{{styleMode === 'brand'}}" class="nav-brand" src="/images/fuwang/nav-brand.webp" mode="aspectFit" aria-label="津乡厨 · 津门老味" />
+    <text wx:else class="nav-title">{{title}}</text>
+  </view>
+</view>

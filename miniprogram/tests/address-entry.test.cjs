@@ -178,3 +178,30 @@ test('校验通过后按原契约保存并回到地址列表', async () => {
     teardown()
   }
 })
+
+test('从微信导入填写新地址草稿，取消导入保留原页面', () => {
+  const { page, log } = setup('select')
+  try {
+    let options
+    global.wx.chooseAddress = value => { options = value }
+    page.data.form = null
+    page.importWechatAddress()
+    options.fail({ errMsg: 'chooseAddress:fail cancel' })
+    options.complete()
+    assert.equal(page.data.form, null)
+    assert.equal(log.toast.length, 0)
+    page.importWechatAddress()
+    options.success({ userName: '张三', telNumber: '+86 13800000000',
+      provinceName: '天津市', cityName: '天津市', countyName: '宝坻区',
+      streetName: '海滨街道', detailInfoNew: '建设路1号' })
+    options.complete()
+    assert.equal(page.data.form.name, '张三')
+    assert.equal(page.data.form.tel, '13800000000')
+    assert.equal(page.data.form.areaCode, '120115')
+    assert.equal(page.data.form.addressDetail, '海滨街道建设路1号')
+    assert.equal(page.data.form.latitude, null)
+    assert.equal(page.data.addresses.length, 0)
+  } finally {
+    teardown()
+  }
+})

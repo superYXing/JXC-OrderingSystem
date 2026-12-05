@@ -3,7 +3,6 @@ package org.linlinjava.litemall.wx.jxc;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
-import org.linlinjava.litemall.core.jxc.JxcMemberService;
 import org.linlinjava.litemall.core.jxc.JxcOrderSubmitService;
 import org.linlinjava.litemall.wx.Application;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -31,6 +30,7 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
  * 只连本地隔离库；每个用例自建用户/地址/商品/SKU/购物车，结束时按前缀清理。
  */
 @SpringBootTest(classes = Application.class, properties = {
+        "jxc.store.haibin-enabled=true", "jxc.print.feie-enabled=false",
         "spring.datasource.druid.url=jdbc:mysql://127.0.0.1:13306/litemall?useUnicode=true&characterEncoding=UTF-8&serverTimezone=Asia/Shanghai&allowPublicKeyRetrieval=true&verifyServerCertificate=false&useSSL=false",
         "spring.datasource.druid.username=litemall",
         "spring.datasource.druid.password=litemall123456"
@@ -44,8 +44,6 @@ public class JxcOrderSubmitIntegrationTest {
 
     @Autowired
     private JxcOrderSubmitService submitService;
-    @Autowired
-    private JxcMemberService memberService;
     @Autowired
     private JdbcTemplate jdbcTemplate;
     @Autowired
@@ -91,6 +89,19 @@ public class JxcOrderSubmitIntegrationTest {
     }
 
     // ------------------------------------------------------------------ 1. 幂等
+
+    @Test
+    public void haibinPickupStoresBranchAndSameKeyCannotChangeIt() {
+        int cartId = addCart(2);
+        String original = body("k-" + RUN_ID + "-haibin", cartId);
+        String branch = "{\"storeCode\":\"haibin\"," + original.substring(1);
+        Map<String, Object> created = ok(submitService.submit(userId, branch));
+        int orderId = ((Number) created.get("orderId")).intValue();
+        assertEquals("haibin", jdbcTemplate.queryForObject(
+                "select store_code from jxc_order_submit where order_id = ?", String.class, orderId));
+        assertEquals(created.get("orderId"), ok(submitService.submit(userId, branch)).get("orderId"));
+        assertErrno(9020, submitService.submit(userId, original));
+    }
 
     @Test
     public void sameKeySameRequestReturnsSameOrder() {
@@ -158,8 +169,8 @@ public class JxcOrderSubmitIntegrationTest {
         BigDecimal listPrice = jdbcTemplate.queryForObject(
                 "select list_price from litemall_order_goods where order_id = ?", BigDecimal.class, orderId);
 
-        assertEquals(0, new BigDecimal("44.00").compareTo(orderPrice), "订单总额按提交时的 22.00×2 锁定");
-        assertEquals(0, PRICE.compareTo(linePrice), "订单行单价保持 22.00");
+        assertEquals(0, new BigDecimal("38.72").compareTo(orderPrice), "订单总额按提交时的会员价锁定");
+        assertEquals(0, new BigDecimal("19.36").compareTo(linePrice), "订单行单价保持 19.36");
         assertEquals(0, PRICE.compareTo(listPrice), "普通价快照保持 22.00");
 
         // 新订单按新价
@@ -167,12 +178,11 @@ public class JxcOrderSubmitIntegrationTest {
         Map<String, Object> res2 = ok(submitService.submit(userId, body("k-" + RUN_ID + "-4b", cartId2)));
         BigDecimal newPrice = jdbcTemplate.queryForObject(
                 "select goods_price from litemall_order where id = ?", BigDecimal.class, (int) res2.get("orderId"));
-        assertEquals(0, new BigDecimal("30.00").compareTo(newPrice), "新订单按改后的 30.00 计价");
+        assertEquals(0, new BigDecimal("26.40").compareTo(newPrice), "新订单按改后的会员价计价");
     }
 
     @Test
     public void memberOrderSnapshotsDiscount() {
-        assertErrno(0, memberService.activateByCode(userId, System.getenv().getOrDefault("JXC_TEST_MEMBER_CODE", "TEST-MEMBER-CODE"), "req-" + RUN_ID + "-act"));
         int cartId = addCart(2);
         Map<String, Object> res = ok(submitService.submit(userId, body("k-" + RUN_ID + "-5", cartId)));
         int orderId = (int) res.get("orderId");

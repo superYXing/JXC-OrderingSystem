@@ -58,6 +58,8 @@ public class JxcPayO2IntegrationTest {
     @Autowired
     private JxcPayService payService;
     @Autowired
+    private org.linlinjava.litemall.core.jxc.JxcOrderCancelService cancelService;
+    @Autowired
     private JxcShopPolicy shopPolicy;
     @Autowired
     private JdbcTemplate jdbcTemplate;
@@ -77,6 +79,8 @@ public class JxcPayO2IntegrationTest {
         assertNotNull(url);
         assertTrue(url.contains("127.0.0.1:13306"), "只允许本地隔离库，实际 " + url);
         savedPolicy = shopPolicy.operating();
+        shopPolicy.save(new JxcShopPolicy.Operating(savedPolicy.openTime(), savedPolicy.closeTime(),
+                savedPolicy.paused(), 15));
         userA = createUser("A");
         addressA = createAddressFor(userA);
         userB = createUser("B");
@@ -118,6 +122,8 @@ public class JxcPayO2IntegrationTest {
     public void o1_deadlinePersistedAndConsistentAcrossRetryAndConfigChange() {
         payService.setClock(fixedClock(BASE));
         submitService.setClock(fixedClock(BASE));
+        shopPolicy.save(new JxcShopPolicy.Operating(savedPolicy.openTime(), savedPolicy.closeTime(),
+                savedPolicy.paused(), 5));
         createGoodsAndSku(100);
         int cartId = addCartFor(userA, 1);
 
@@ -125,12 +131,12 @@ public class JxcPayO2IntegrationTest {
                 body("k-" + RUN_ID + "-o1a", cartId)));
         int orderId = ((Number) first.get("orderId")).intValue();
 
-        // 数据库固化值 = 下单时间 + 当时政策 15 分钟
+        // 数据库固化值 = 下单时间 + 当时政策 5 分钟
         LocalDateTime stored = jdbcTemplate.queryForObject(
                 "select pay_deadline from litemall_order where id = ?", LocalDateTime.class, orderId);
-        assertEquals(LocalDateTime.of(2026, 11, 3, 10, 15), stored,
-                "截止时间必须按下单当时的政策固化（15 分钟）");
-        assertEquals(iso(LocalDateTime.of(2026, 11, 3, 10, 15)), first.get("payExpiresAt"));
+        assertEquals(LocalDateTime.of(2026, 11, 3, 10, 5), stored,
+                "截止时间必须按下单当时的政策固化（5 分钟）");
+        assertEquals(iso(LocalDateTime.of(2026, 11, 3, 10, 5)), first.get("payExpiresAt"));
 
         // 原键重试：同一截止时间
         Map<String, Object> retry = ok(submitService.submit(userA,
@@ -144,7 +150,7 @@ public class JxcPayO2IntegrationTest {
         Map<String, Object> orderInfo = asMap(detailData.get("orderInfo"));
         assertEquals(first.get("payExpiresAt"), orderInfo.get("payDeadline"), "详情读取同一截止时间");
 
-        // 改门店配置（15→30 分钟）只影响之后新建的订单
+        // 改门店配置（5→30 分钟）只影响之后新建的订单
         shopPolicy.save(new JxcShopPolicy.Operating(savedPolicy.openTime(), savedPolicy.closeTime(),
                 savedPolicy.paused(), 30));
         int cart2 = addCartFor(userA, 1);
@@ -154,10 +160,10 @@ public class JxcPayO2IntegrationTest {
         assertEquals(iso(LocalDateTime.of(2026, 11, 3, 10, 30)), second.get("payExpiresAt"), "新订单用新政策 30 分钟");
         LocalDateTime stored1 = jdbcTemplate.queryForObject(
                 "select pay_deadline from litemall_order where id = ?", LocalDateTime.class, orderId);
-        assertEquals(LocalDateTime.of(2026, 11, 3, 10, 15), stored1,
+        assertEquals(LocalDateTime.of(2026, 11, 3, 10, 5), stored1,
                 "改配置后老订单的截止时间保持不变");
-        // 老订单的关单判断仍按自己固化的 10:15：10:14 未到期不关，与新配置无关
-        assertEquals(0, payService.closeExpiredOrders(fixedClock(BASE.plusMinutes(14))),
+        // 老订单的关单判断仍按自己固化的 10:05：10:04 未到期不关，与新配置无关
+        assertEquals(0, payService.closeExpiredOrders(fixedClock(BASE.plusMinutes(4))),
                 "改配置不能改变老订单的到期判断");
         assertEquals(101, statusOf(orderId).intValue(), "老订单保持待付款");
     }
@@ -206,6 +212,11 @@ public class JxcPayO2IntegrationTest {
 
         // 订单状态与数据库证据
         assertEquals(201, statusOf(orderId).intValue(), "付款确认后订单应为 201 已付款");
+        Map<String, Object> cancel = asMap(cancelService.customerCancel(
+                userA, orderId, "cancel-" + RUN_ID, "用户取消", true));
+        assertTrue(((Number) cancel.get("errno")).intValue() != 0,
+                "待付款页的取消不能转成已付款订单的退款申请");
+        assertEquals(201, statusOf(orderId).intValue());
         Integer payTimeSet = jdbcTemplate.queryForObject(
                 "select count(*) from litemall_order where id = ? and pay_time is not null",
                 Integer.class, orderId);

@@ -15,7 +15,6 @@ import org.springframework.dao.DuplicateKeyException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.support.TransactionTemplate;
 
-import java.security.SecureRandom;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
@@ -43,8 +42,6 @@ public class JxcFulfillmentService {
     public static final String STATE_READY = "READY";
     public static final String STATE_PICKED_UP = "PICKED_UP";
 
-    private static final SecureRandom RANDOM = new SecureRandom();
-
     @Autowired
     private JxcFulfillmentMapper fulfillmentMapper;
     @Autowired
@@ -56,17 +53,46 @@ public class JxcFulfillmentService {
     @Autowired
     private JxcPrintPolicy printPolicy;
     @Autowired
+    private JxcShopPolicy shopPolicy;
+    @Autowired
     private LitemallOrderService orderService;
     @Autowired
     private JxcPickupNoticeService pickupNoticeService;
     @Autowired
+    private JxcPickupCodeService pickupCodes;
+    @Autowired
     private TransactionTemplate transactionTemplate;
+    @org.springframework.beans.factory.annotation.Value("${jxc.order.revised-flow:false}")
+    private boolean revisedFlow;
 
-    private Clock clock = Clock.systemDefaultZone();
+    private Clock clock = Clock.system(JxcPickupCodeService.STORE_ZONE);
 
     /** 测试注入固定时钟。 */
     public void setClock(Clock clock) {
         this.clock = clock;
+    }
+
+    /** 付款事务已锁定订单。取餐和打印依赖同一份号码。 */
+    void preparePaidPickup(Integer orderId, LocalDateTime paidAt) {
+        if (fulfillmentMapper.selectByOrderId(orderId) != null) return;
+        String code = pickupCodes.allocate(orderId, LocalDateTime.now(clock).toLocalDate());
+        if (code == null) {
+            logger.warn("今日取餐码已用完，已付款订单待门店处理 orderId={}", orderId);
+            return;
+        }
+        JxcOrderFulfillment row = new JxcOrderFulfillment();
+        row.setOrderId(orderId);
+        row.setMode("PICKUP");
+        row.setState(STATE_READY);
+        row.setPickupCode(code);
+        row.setStockState("CONSUMED");
+        row.setReadyAt(paidAt);
+        row.setReadyActor("system:payment");
+        row.setVersion(0);
+        row.setCreatedAt(paidAt);
+        row.setUpdatedAt(paidAt);
+        fulfillmentMapper.insert(row);
+        createInitialPrintTask(orderService.findById(orderId), code, paidAt);
     }
 
     // ------------------------------------------------------------------ 接单
@@ -85,16 +111,14 @@ public class JxcFulfillmentService {
         if (order.getOrderStatus() == null || order.getOrderStatus() != 201) {
             return JxcOrderCode.stateNotAllowed("仅已付款订单可接单");
         }
-        LocalDateTime now = LocalDateTime.now(clock);
         try {
-            return transactionTemplate.execute(tx -> doAccept(order, actor, requestId, now));
+            return transactionTemplate.execute(tx -> doAccept(orderId, actor, requestId));
         } catch (JxcSubmitException e) {
             return ResponseUtil.fail(e.getErrno(), e.getMessage());
         }
     }
 
-    private Object doAccept(LitemallOrder order, String actor, String requestId, LocalDateTime now) {
-        Integer orderId = order.getId();
+    private Object doAccept(Integer orderId, String actor, String requestId) {
         // O4：接单与取消在同一订单行锁内竞争——先锁订单行并复核状态，
         // 取消先提交（101→102 / 201→202）时这里的状态校验失败，不会创建履约任务。
         if (orderMapper.lockOrder(orderId) == null) {
@@ -104,12 +128,14 @@ public class JxcFulfillmentService {
         if (locked.getOrderStatus() == null || locked.getOrderStatus() != 201) {
             return JxcOrderCode.stateNotAllowed("仅已付款订单可接单");
         }
-        JxcOrderFulfillment existing = fulfillmentMapper.selectByOrderIdForUpdate(orderId);
+        // 订单行锁已经串行化同一订单。缺失履约行时使用普通读，避免间隙锁阻塞其他订单插入。
+        JxcOrderFulfillment existing = fulfillmentMapper.selectByOrderId(orderId);
         if (existing != null) {
             // 幂等：接单事实已存在，返回当前状态（不重复生成自取码/打印任务）
             return ResponseUtil.ok(acceptData(existing, true));
         }
-        // 自取生成取餐码。外送由店员线下安排。
+        LocalDateTime now = LocalDateTime.now(clock.withZone(JxcPickupCodeService.STORE_ZONE));
+        // 自取登记取餐码，付款时已出票的订单沿用原码。
         String mode = "PICKUP";
         org.linlinjava.litemall.db.domain.JxcOrderSubmitRow submitRow =
                 orderMapper.selectSubmitByOrderId(orderId);
@@ -123,7 +149,11 @@ public class JxcFulfillmentService {
         row.setStockState("CONSUMED"); // 库存已在下单事务扣减；释放只经取消/关单 CAS
         row.setRequestFingerprint(requestId);
         if ("PICKUP".equals(mode)) {
-            row.setPickupCode(generatePickupCode());
+            String code = pickupCodes.allocate(orderId, now.toLocalDate());
+            if (code == null) {
+                throw new JxcSubmitException(JxcOrderCode.STATE_NOT_ALLOWED, "今日取餐码已用完");
+            }
+            row.setPickupCode(code);
         }
         row.setAcceptAt(now);
         row.setAcceptActor(actor);
@@ -138,20 +168,20 @@ public class JxcFulfillmentService {
             // 可能看不到刚提交的行——与 R01 同根因），返回其状态
             return ResponseUtil.ok(acceptData(fulfillmentMapper.selectByOrderIdForUpdate(orderId), true));
         }
-        if (printPolicy.isTriggerAccept()) {
-            createInitialPrintTask(order, row.getPickupCode(), now);
-        } else {
-            logger.info("打印策略={}，接单时不建初始打印任务 orderId=" + orderId,
-                    printPolicy.trigger());
+        if ("PICKUP".equals(mode) || printPolicy.isTriggerAccept()) {
+            createInitialPrintTask(locked, row.getPickupCode(), now);
         }
-        logger.info("订单接单成功 orderId=" + orderId + " actor=" + actor
-                + " mode=" + mode + " pickupCode=" + row.getPickupCode());
+        logger.info("订单接单成功 orderId={} actor={} mode={}", orderId, actor, mode);
         return ResponseUtil.ok(acceptData(row, false));
     }
 
     private void createInitialPrintTask(LitemallOrder order, String pickupCode, LocalDateTime now) {
+        String businessKey = "ORDER:" + order.getId() + ":PRINT:INITIAL";
+        if (outboxTaskMapper.selectByBusinessKey(businessKey) != null) {
+            return;
+        }
         JxcOutboxTask task = new JxcOutboxTask();
-        task.setBusinessKey("ORDER:" + order.getId() + ":PRINT:INITIAL");
+        task.setBusinessKey(businessKey);
         task.setTaskType("PRINT:INITIAL");
         task.setOrderId(order.getId());
         task.setPayload("小票摘要 orderSn=" + order.getOrderSn() + " 取货码=" + pickupCode);
@@ -228,7 +258,27 @@ public class JxcFulfillmentService {
     }
 
     public Object completeDelivery(Integer orderId, String actor) {
-        return complete(orderId, actor, false, "DELIVERY");
+        return completeDelivery(orderId, actor, false);
+    }
+
+    public Object completeDelivery(Integer orderId, String actor, boolean byCustomer) {
+        return complete(orderId, actor, byCustomer, "DELIVERY");
+    }
+
+    /** 支付时钟是 Asia/Shanghai，数据库保存当地时间。每次扫描至多处理一批。 */
+    public int completeExpiredPaidOrders() {
+        var now = LocalDateTime.now(clock);
+        var cutoff = now.minusMinutes(shopPolicy.autoCompleteMinutes());
+        int count = 0;
+        for (Integer orderId : orderMapper.findPaidForCompletion(cutoff)) {
+            if (Boolean.TRUE.equals(transactionTemplate.execute(tx -> {
+                if (orderMapper.lockOrder(orderId) == null) return false;
+                if (orderMapper.markPaidAutoCompleted(orderId, cutoff, now) != 1) return false;
+                fulfillmentMapper.markAutoCompleted(orderId, now);
+                return true; // 待审核退款留在订单上，仍可由商家处理。
+            }))) count++;
+        }
+        return count;
     }
 
     private Object complete(Integer orderId, String actor, boolean byCustomer, String mode) {
@@ -242,6 +292,15 @@ public class JxcFulfillmentService {
                     throw new JxcSubmitException(JxcOrderCode.STATE_NOT_ALLOWED, "订单不存在");
                 }
                 JxcOrderFulfillment row = fulfillmentMapper.selectByOrderIdForUpdate(orderId);
+                LitemallOrder current = orderService.findById(orderId);
+                if (revisedFlow && current != null && !Boolean.TRUE.equals(current.getDeleted())
+                        && (current.getOrderStatus() == 401 || current.getOrderStatus() == 402)
+                        && mode.equalsIgnoreCase(row == null ? orderMapper.selectSubmittedMode(orderId) : row.getMode())) {
+                    return ResponseUtil.ok(pickupData(orderId, current.getConfirmTime()));
+                }
+                if (revisedFlow && "PICKUP".equals(mode) && orderMapper.isRefundReviewPending(orderId)) {
+                    throw new JxcSubmitException(JxcOrderCode.STATE_NOT_ALLOWED, "退款申请待审核，已暂停取餐核销");
+                }
                 if (row == null || !mode.equals(row.getMode())) {
                     throw new JxcSubmitException(JxcOrderCode.STATE_NOT_ALLOWED, "订单尚未接单或履约方式已变");
                 }
@@ -256,7 +315,7 @@ public class JxcFulfillmentService {
                 if (fulfillmentRows == 0 || orderRows == 0) {
                     throw new JxcSubmitException(JxcOrderCode.STATE_NOT_ALLOWED, "订单状态已变化，取餐未完成");
                 }
-                orderMapper.setRefundReviewPending(orderId, false);
+                if (!revisedFlow) orderMapper.setRefundReviewPending(orderId, false);
                 logger.info("订单履约完成 orderId=" + orderId + " by=" + (byCustomer ? "customer" : actor));
                 return ResponseUtil.ok(pickupData(orderId, now));
             });
@@ -282,10 +341,6 @@ public class JxcFulfillmentService {
 
     // ------------------------------------------------------------------ 内部
 
-    private static String generatePickupCode() {
-        return String.format("%06d", RANDOM.nextInt(1000000));
-    }
-
     private static Map<String, Object> acceptData(JxcOrderFulfillment row, boolean alreadyAccepted) {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("orderId", row.getOrderId());
@@ -310,7 +365,7 @@ public class JxcFulfillmentService {
         Map<String, Object> data = new LinkedHashMap<>();
         data.put("orderId", orderId);
         data.put("state", STATE_PICKED_UP);
-        data.put("pickedAt", pickedAt.atOffset(java.time.ZoneOffset.of("+08:00")).toString());
+        data.put("pickedAt", pickedAt == null ? null : pickedAt.atOffset(java.time.ZoneOffset.of("+08:00")).toString());
         return data;
     }
 }

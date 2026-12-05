@@ -1,8 +1,7 @@
-/* 添加客服：整图铺满，热区沿用原型 #svc-btn / #svc-qr 的百分比 */
 page {
   background: #FDE7D2;
   height: 100%;
-  overflow: hidden;
+  overflow-y: auto;
 }
 
 .service-page {
@@ -10,46 +9,157 @@ page {
   width: 100%;
   height: 100vh;
   background: #FDE7D2;
-  overflow: hidden;
+  overflow-y: auto;
 }
 
-.svc-art {
-  display: block;
+.service-page {
+  display: flex;
+  flex-direction: column;
+}
+
+
+.svc-header {
+  position: relative;
+  flex: none;
   width: 100%;
-  height: 100%;
 }
 
-.svc-fallback {
+.svc-back {
+  position: absolute;
+  left: 12px;
   display: flex;
   align-items: center;
   justify-content: center;
-  height: 100%;
+  width: 44px;
+  height: 36px;
+  padding: 0;
+  margin: 0;
+  border: 1px solid rgba(121, 53, 19, .18);
+  border-radius: 18px;
+  background: #fff6e7;
+  color: #793513;
+}
+
+.svc-back::after {
+  border: 0;
+}
+
+.svc-back-icon {
+  width: 9px;
+  height: 9px;
+  margin-left: 4px;
+  border-left: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: rotate(45deg);
+}
+
+.svc-back-pressed {
+  opacity: .72;
+}
+
+.svc-actions {
+  width: 100%;
+  box-sizing: border-box;
+  padding: 0 10% calc(12rpx + env(safe-area-inset-bottom));
+}
+
+.svc-activate {
+  margin: 0;
+  width: 100%;
+  min-height: 72rpx;
+  line-height: 72rpx;
+  border: 2rpx solid #d99636;
+  border-radius: 44rpx;
+  background: linear-gradient(180deg, #ffedb4 0%, #ffd375 64%, #f6ad43 100%);
+  box-shadow: inset 0 0 0 4rpx #ffe7a7, 0 5rpx 0 #bd682e;
+  color: #793513;
   font-size: 34rpx;
-  color: #8A5A2B;
+  font-weight: 700;
 }
 
-.hotspot {
-  position: absolute;
-  border-radius: 52rpx;
-  background: transparent;
+.svc-activate::after {
+  border: 0;
 }
 
-.svc-hover {
-  background: rgba(181, 43, 37, 0.08);
+.svc-activate-pressed {
+  opacity: .82;
 }
 
-.svc-btn {
-  left: 7%;
-  top: 78.4%;
-  width: 86%;
-  height: 7.4%;
+
+
+
+
+
+
+.svc-qr-overlay {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  display: flex;
+  justify-content: center;
+  align-items: center;
+  background: rgba(56, 29, 14, .55);
 }
 
-.svc-qr {
-  left: 47%;
-  top: 30%;
-  width: 40%;
-  height: 22%;
+.svc-qr-card {
+  width: 74%;
+  box-sizing: border-box;
+  padding: 32rpx;
+  border-radius: 28rpx;
+  background: #fff6e7;
+  color: #793513;
+  text-align: center;
+  font-weight: 700;
 }
 
-.has-system-error{background:#fff;display:flex;align-items:center;justify-content:center;min-height:100vh}.has-system-error system-error{width:100%;}
+.svc-qr-card image {
+  display: block;
+  width: 100%;
+  height: 420rpx;
+  box-sizing: border-box;
+  padding: 18rpx;
+  margin: 20rpx 0;
+  background: #fff;
+  border-radius: 16rpx;
+}
+
+.svc-actions button + button {
+  margin-top: 14rpx;
+}
+
+.has-system-error .svc-poster{display:flex;align-items:center}.has-system-error system-error{width:100%;}
+
+.fuwang.service-page { background: #fbf4e8; overflow-y: auto; }
+.fuwang-service { flex: 1 0 auto; padding: 20rpx 30rpx; text-align: center; }
+.fuwang-service-title { padding: 22rpx 14rpx; border-radius: 18rpx; border: 2rpx solid #e2b871; background: linear-gradient(140deg,#a52217,#7a1c14); color: #fff3d8; font-size: 36rpx; font-weight: 700; }
+.fuwang-service-chef { width: 230rpx; height: 205rpx; margin: 12rpx auto 0; }
+.fuwang-service-qr { width: 310rpx; height: 310rpx; margin: 0 auto; padding: 12rpx; border: 2rpx solid #c49a60; border-radius: 20rpx; background: #fff; }
+.fuwang-service-note { margin-top: 20rpx; color: #663b26; font-size: 27rpx; }
+.fuwang .svc-activate { color: #fff8e7; background: #a52217; border-color: #a52217; text-shadow: none; }
+.fuwang-service-back { margin-top: 12rpx; color: #80271b; background: #fffcf6; border: 1rpx solid #c49a60; font-size: 29rpx; }
+.fuwang-service-back::after { border: 0; }
+
+.fuwang.service-page { background: #faf5eb; }
+.fuwang .svc-back { background: transparent; border: 0; color: #332116; }
+.fuwang-service-nav { position: absolute; z-index: 1; inset: 0 25% auto; height: 0; top: 56px; text-align: center; color: #321c13; font-size: 35rpx; font-weight: 750; pointer-events: none; line-height: 1; }
+.fuwang-service { padding: 22rpx 26rpx 14rpx; }
+.fuwang-service-title { border: 5rpx double #f1ce81; outline: 2rpx solid #762414; border-radius: 19rpx; font-family: KaiTi, STKaiti, 'Songti SC', serif; font-size: 47rpx; font-weight: 750; padding: 18rpx 10rpx; }
+.fuwang-service-chef { display: block; width: 450rpx; height: 432rpx; margin: 8rpx auto 0; }
+.fuwang-service-qr { display: block; width: 325rpx; height: 325rpx; padding: 10rpx; }
+.fuwang-service-note { color: #382218; font-weight: 600; }
+.fuwang .svc-actions { padding-left: 36rpx; padding-right: 36rpx; }
+.fuwang .svc-activate, .fuwang .fuwang-service-back { border-radius: 17rpx; font-size: 35rpx; font-weight: 700; }
+
+.fuwang-service-nav { height: 36px; line-height: 36px; }
+
+.fuwang-service { padding-top: 33rpx; }
+.fuwang-service-title { padding-top: 24rpx; padding-bottom: 24rpx; }
+.fuwang-service-chef { width: 473rpx; height: 462rpx; }
+.fuwang-service-qr { width: 375rpx; height: 375rpx; }
+.fuwang-service-note { margin-top: 23rpx; }
+
+.svc-classic-poster { position: relative; width: 100%; height: 177.78vw; flex: none; margin-bottom: env(safe-area-inset-bottom); }
+.svc-poster-image { display: block; width: 100%; height: 100%; }
+.svc-poster-qr { position: absolute; left: 51%; top: 32%; width: 37%; height: 21%; box-sizing: border-box; padding: 8rpx; border-radius: 10rpx; background: #fff; }
+.svc-poster-button { position: absolute; left: 9%; top: 78%; width: 82%; height: 8%; padding: 0; background: transparent; }
+.svc-poster-button::after { border: 0; }

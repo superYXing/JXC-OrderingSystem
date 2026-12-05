@@ -27,9 +27,10 @@ test('自取在页内核对服务端价格、校验手机号、确认后仅提�
   const sent = page.submit()
   page.submit()
   assert.equal(requests.filter((req) => req.path === '/wx/order/submit').length, 1)
-  resolveSubmit({ errno: 0, data: { orderSn: 'TEST' } })
+  resolveSubmit({ errno: 0, data: { orderId: 391, orderSn: 'TEST' } })
   await sent
-  assert.equal(log.modal[0].title, '订单已提交，待付款')
+  assert.equal(log.navigate[0].url, '/pages/order-detail/index?orderId=391&payment=1')
+  assert.equal(log.switchTab.length, 0)
   assert.equal(page.data.submitted, true)
 })
 
@@ -42,7 +43,7 @@ test('跑腿使用无坐标的已填地址报价，允许修改联系电话再�
     }
     if (path === '/wx/order/submit') return { errno: 0, data: {} }
     if (data.mode === 'pickup') return { errno: 0, data: { ...base, payableFen: 1742 } }
-    return { errno: 0, data: quoted ? { ...base, freightFen: 680, payableFen: 2422, quoteId: 'quote-1' } : { ...base, needQuote: true } }
+    return { errno: 0, data: quoted ? { ...base, freightFen: 700, distanceMeters: 3100, payableFen: 2442, quoteId: 'quote-1' } : { ...base, needQuote: true } }
   })
   await settle()
   assert.equal(page.data.goodsTotal, '17.42')
@@ -56,8 +57,9 @@ test('跑腿使用无坐标的已填地址报价，允许修改联系电话再�
   assert.equal(log.choose.length, 0)
   assert.equal(requests.find((req) => req.path === '/wx/order/delivery/quote').data.addressId, address.id)
   assert.equal(page.data.phone, address.tel)
-  assert.equal(page.data.freight, '6.80')
-  assert.equal(page.data.payable, '24.22')
+  assert.equal(page.data.freight, '7.00')
+  assert.equal(page.data.payable, '24.42')
+  assert.equal(page.data.bicycleDistance, '3.1 公里')
   page.onPhone({ detail: { value: '13900000000' } })
   page.onMessage({ detail: { value: '  鸡腿单独装  ' } })
   await page.submit()

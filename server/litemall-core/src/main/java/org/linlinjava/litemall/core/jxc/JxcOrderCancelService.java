@@ -28,12 +28,14 @@ public class JxcOrderCancelService {
     private final LitemallOrderGoodsService goods;
     private final LitemallGoodsProductService products;
     private final TransactionTemplate transactions;
+    private final JxcPickupCodeService pickupCodes;
     private Clock clock = Clock.system(java.time.ZoneId.of("Asia/Shanghai"));
 
     public JxcOrderCancelService(JxcOrderMapper orders, JxcFulfillmentMapper fulfillment,
                                  JxcPaymentMapper payments, JxcRefundService refunds, JxcPayService pay,
                                  LitemallOrderService orderService, LitemallOrderGoodsService goods,
-                                 LitemallGoodsProductService products, TransactionTemplate transactions) {
+                                 LitemallGoodsProductService products, TransactionTemplate transactions,
+                                 JxcPickupCodeService pickupCodes) {
         this.orders = orders;
         this.fulfillment = fulfillment;
         this.payments = payments;
@@ -43,13 +45,21 @@ public class JxcOrderCancelService {
         this.goods = goods;
         this.products = products;
         this.transactions = transactions;
+        this.pickupCodes = pickupCodes;
     }
+
+    @org.springframework.beans.factory.annotation.Value("${jxc.order.revised-flow:false}")
+    private boolean revisedFlow;
 
     public void setClock(Clock clock) {
         this.clock = clock;
     }
 
     public Object customerCancel(Integer userId, Integer orderId, String requestId, String reason) {
+        return customerCancel(userId, orderId, requestId, reason, false);
+    }
+
+    public Object customerCancel(Integer userId, Integer orderId, String requestId, String reason, boolean unpaidOnly) {
         if (userId == null) {
             return ResponseUtil.unlogin();
         }
@@ -62,6 +72,9 @@ public class JxcOrderCancelService {
                 throw new JxcSubmitException(JxcOrderCode.ORDER_NOT_OWNER, "不是当前用户的订单");
             }
             short status = order.getOrderStatus();
+            if (unpaidOnly && status != 101 && status != 102) {
+                throw disallowed("订单付款状态已变化，请刷新后查看");
+            }
             LocalDateTime now = LocalDateTime.now(clock);
             return switch (status) {
                 case 101 -> cancelUnpaid(orderId, now);
@@ -84,6 +97,7 @@ public class JxcOrderCancelService {
     }
 
     public boolean autoRefundEligible(LitemallOrder order, boolean accepted, LocalDateTime now) {
+        if (revisedFlow) return false;
         LocalDateTime until = orders.selectAutoRefundUntil(order.getId());
         // 历史订单没有支付时的配置快照，统一走人工审核。
         return !accepted && until != null && now.isBefore(until);
@@ -126,8 +140,11 @@ public class JxcOrderCancelService {
             if (existing != null) {
                 return result(orderId, order.getOrderStatus(), "REFUND_SUBMITTED");
             }
+            short status = order.getOrderStatus();
+            boolean completedReview = revisedFlow && (status == 401 || status == 402)
+                    && orders.isRefundReviewPending(orderId);
             if (!approve) {
-                if (order.getOrderStatus() == 201 && orders.isRefundReviewPending(orderId)) {
+                if (completedReview || (status == 201 && orders.isRefundReviewPending(orderId))) {
                     orders.setRefundReviewPending(orderId, false);
                 } else if (order.getOrderStatus() == 202 && !refunds.hasCancelRefund(orderId)) {
                     // 老版人工审核中的订单仍可驳回。
@@ -135,9 +152,14 @@ public class JxcOrderCancelService {
                 } else {
                     throw disallowed("没有待审核的退款申请");
                 }
-                return result(orderId, 201, "REVIEW_REJECTED");
+                return result(orderId, completedReview ? status : 201, "REVIEW_REJECTED");
             }
             int amount = amountFen == null ? refunds.refundableFen(orderId) : amountFen;
+            if (completedReview) {
+                reserve(orderId, amount, JxcRefundService.PURPOSE_KEEP_FULFILLMENT, requestId, actor, reason);
+                orders.setRefundReviewPending(orderId, false);
+                return result(orderId, status, "REFUND_SUBMITTED");
+            }
             if (order.getOrderStatus() == 202 && refunds.canRestartCancelledRefund(orderId)) {
                 reserve(orderId, amount, JxcRefundService.PURPOSE_CANCEL, requestId, actor, reason);
                 return result(orderId, 202, "REFUND_SUBMITTED");
@@ -177,10 +199,26 @@ public class JxcOrderCancelService {
         return run(orderId, requestId, () -> {
             LitemallOrder order = lockOrder(orderId);
             var row = fulfillment.selectByOrderIdForUpdate(orderId);
-            if (order.getOrderStatus() != 201 || row == null || !"DELIVERY".equals(row.getMode())) {
+            if (order.getOrderStatus() != 201 || row == null) {
                 throw disallowed("只有已接单的外送订单可以转自取");
             }
-            if (fulfillment.markModePickup(orderId, LocalDateTime.now(clock)) != 1) {
+            if ("PICKUP".equals(row.getMode()) && row.getPickupCode() != null
+                    && "delivery".equalsIgnoreCase(orders.selectSubmittedMode(orderId))) {
+                return result(orderId, 201, "CONVERTED_PICKUP");
+            }
+            if (!"DELIVERY".equals(row.getMode())) {
+                throw disallowed("只有已接单的外送订单可以转自取");
+            }
+            LocalDateTime now = LocalDateTime.now(clock.withZone(JxcPickupCodeService.STORE_ZONE));
+            String code = pickupCodes.allocate(orderId, now.toLocalDate());
+            if (code == null) {
+                throw disallowed("今日取餐码已用完");
+            }
+            if (fulfillment.markModePickup(orderId, code, now) != 1) {
+                throw disallowed("订单状态已变化，请刷新后重试");
+            }
+            if (revisedFlow && "ACCEPTED".equals(row.getState())
+                    && fulfillment.markReady(orderId, row.getVersion() + 1, now, actor, requestId) != 1) {
                 throw disallowed("订单状态已变化，请刷新后重试");
             }
             int freight = order.getFreightPrice().movePointRight(2).intValueExact();

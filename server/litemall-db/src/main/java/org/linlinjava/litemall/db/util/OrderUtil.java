@@ -137,6 +137,14 @@ public class OrderUtil {
             status.add((short) 401);
 //            系统超时自动取消，此时应该不支持评价
 //            status.add((short)402);
+        } else if (showType.equals(5)) {
+            return List.of(STATUS_CANCEL, STATUS_AUTO_CANCEL, STATUS_ADMIN_CANCEL);
+        } else if (showType.equals(6)) {
+            return List.of(STATUS_CONFIRM, STATUS_AUTO_CONFIRM);
+        } else if (showType.equals(7)) {
+            return List.of(STATUS_REFUND_CONFIRM);
+        } else if (showType.equals(8)) {
+            return List.of(STATUS_PAY, STATUS_SHIP);
         } else {
             return null;
         }

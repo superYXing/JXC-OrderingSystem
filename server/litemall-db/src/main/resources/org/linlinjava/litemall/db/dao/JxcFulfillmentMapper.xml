@@ -87,6 +87,13 @@
           and state = 'READY'
     </update>
 
+    <update id="markAutoCompleted">
+        update jxc_order_fulfillment
+        set state = 'PICKED_UP', picked_at = #{now}, picked_actor = 'system:auto',
+            version = version + 1, updated_at = #{now}
+        where order_id = #{orderId} and state in ('ACCEPTED','READY')
+    </update>
+
     <!-- O4：退款到账后取消 CAS：ACCEPTED/READY → CANCELLED -->
     <update id="markCancelled">
         update jxc_order_fulfillment
@@ -101,8 +108,10 @@
     <update id="markModePickup">
         update jxc_order_fulfillment
         set mode = 'PICKUP',
+            pickup_code = #{pickupCode},
+            version = version + 1,
             updated_at = #{updatedAt}
-        where order_id = #{orderId}
+        where order_id = #{orderId} and mode = 'DELIVERY' and state in ('ACCEPTED', 'READY')
     </update>
 
 </mapper>

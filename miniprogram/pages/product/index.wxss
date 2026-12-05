@@ -273,3 +273,33 @@ page {
   display: block;
   width: 100%;
 }
+
+
+.fuwang.product-scroll { background: #faf5eb; color: #321c13; }
+.fuwang .product-hero { height: 548rpx; }
+.product-sheet { margin: 0 32rpx; }
+.product-sheet-heading { display: flex; align-items: baseline; justify-content: space-between; gap: 18rpx; padding: 21rpx 0; }
+.product-sheet-heading .product-name { margin: 0; font-size: 49rpx; line-height: 1.2; }
+.product-sheet-heading .product-member-price { flex: none; color: #a11c11; font-size: 43rpx; }
+.product-choice { border-top: 1rpx solid #dfcdb1; padding: 20rpx 0 26rpx; }
+.product-choice .spec-label { margin: 0 0 14rpx; color: #321c13; font-size: 32rpx; }
+.product-options { display: flex; flex-wrap: wrap; gap: 14rpx; }
+.product-options button { margin: 0; min-width: 151rpx; padding: 0 17rpx; background: #f8efe2; border: 1rpx solid #eadcc7; color: #321c13; font-size: 28rpx; line-height: 58rpx; border-radius: 14rpx; }
+.product-options button.selected { background: #faead3; border-color: #a11c11; color: #a11c11; font-weight: 700; }
+.product-options button::after, .product-sheet-actions button::after { border: 0; }
+.product-sheet-actions { border-top: 1rpx solid #dfcdb1; padding: 23rpx 0 29rpx; }
+.product-sheet-qty { display: flex; justify-content: flex-end; align-items: center; gap: 24rpx; margin-bottom: 38rpx; color: #321c13; font-size: 37rpx; font-weight: 700; }
+.product-sheet-qty button { margin: 0; padding: 0; width: 57rpx; height: 57rpx; border-radius: 50%; border: 1rpx solid #74543c; color: #513320; background: transparent; font-size: 39rpx; line-height: 54rpx; }
+.product-sheet-qty button[disabled] { opacity: .55; }
+.product-sheet-qty button.plus, .fuwang-add { border-color: #a11c11; background: #a11c11; color: #fff5e6; }
+.product-sheet-qty .product-sheet-cart { margin-right: auto; width: auto; padding: 0 17rpx; border-radius: 34rpx; font-size: 23rpx; }
+.fuwang-add { margin: 0; border-radius: 22rpx; font-size: 35rpx; line-height: 87rpx; }
+.fuwang-add[disabled] { opacity: .55; color: #fff5e6; }
+.fuwang .product-detail-section { margin-bottom: env(safe-area-inset-bottom); padding-top: 18rpx; border-color: #eadcc7; background: #faf5eb; }
+
+.product-layout { display: flex; flex-direction: column; height: 100vh; }
+.product-layout .product-scroll { flex: 1; height: 0; min-height: 0; }
+
+.fuwang .product-choice { padding-top: 22rpx; padding-bottom: 31rpx; }
+.fuwang .product-sheet-actions { padding-top: 27rpx; }
+.fuwang .product-sheet-qty { margin-bottom: 42rpx; }

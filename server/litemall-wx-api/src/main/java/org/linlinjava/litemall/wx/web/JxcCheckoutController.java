@@ -1,7 +1,10 @@
 package org.linlinjava.litemall.wx.web;
 
+import org.linlinjava.litemall.core.jxc.JxcStores;
+import org.linlinjava.litemall.core.jxc.JxcSubmitException;
 import org.linlinjava.litemall.core.jxc.JxcDeliveryQuoteService;
 import org.linlinjava.litemall.core.jxc.JxcOrderCode;
+import org.linlinjava.litemall.core.jxc.JxcCartOptions;
 import org.linlinjava.litemall.core.jxc.JxcPricingService;
 import org.linlinjava.litemall.core.util.ResponseUtil;
 import org.linlinjava.litemall.db.dao.JxcDeliveryQuoteMapper;
@@ -62,14 +65,24 @@ public class JxcCheckoutController {
     @Autowired
     private org.linlinjava.litemall.db.dao.JxcAddressMapper jxcAddressMapper;
 
+    @Autowired
+    private JxcStores stores;
+
+    @GetMapping("/stores")
+    public Object stores() {
+        return ResponseUtil.ok(Map.of("haibinPickupEnabled", stores.haibinPickupEnabled()));
+    }
+
     @GetMapping("/checkout")
     public Object checkout(@LoginUser Integer userId,
                            @RequestParam String mode,
                            @RequestParam(required = false) Integer addressId,
-                           @RequestParam(required = false) Integer[] cartIds) {
+                           @RequestParam(required = false) Integer[] cartIds,
+                           @RequestParam(defaultValue = JxcStores.ZHENGYUAN) String storeCode) {
         if (userId == null) {
             return ResponseUtil.unlogin();
         }
+        if (!validStore(storeCode)) return ResponseUtil.fail(401, "请选择有效门店");
         boolean delivery = "delivery".equals(mode);
         List<LitemallCart> carts = loadCarts(userId, cartIds);
         if (carts.isEmpty()) {
@@ -79,6 +92,7 @@ public class JxcCheckoutController {
         // 会员资格 + 逐行服务端计价（与提交同一函数）
         var profile = memberService.currentProfile(userId, java.time.Clock.systemDefaultZone());
         BigDecimal goodsAmount = BigDecimal.ZERO;
+        int chiliQuantity = 0;
         List<Map<String, Object>> lines = new ArrayList<>(carts.size());
         for (LitemallCart cart : carts) {
             LitemallGoods goods = goodsService.findById(cart.getGoodsId());
@@ -86,8 +100,9 @@ public class JxcCheckoutController {
             if (goods == null || !Boolean.TRUE.equals(goods.getIsOnSale()) || product == null) {
                 return ResponseUtil.fail(JxcOrderCode.QUOTE_STALE, "商品已下架或规格失效：" + cart.getGoodsName());
             }
-            var quote = pricingService.resolvePrice(product.getPrice(), profile);
+            var quote = pricingService.resolveGoodsPrice(goods.getGoodsSn(), product.getPrice(), profile);
             int number = cart.getNumber() == null ? 0 : cart.getNumber();
+            if (JxcCartOptions.isChili(goods.getGoodsSn())) chiliQuantity += number;
             BigDecimal lineAmount = pricingService.lineAmount(quote, number);
             goodsAmount = goodsAmount.add(lineAmount);
             Map<String, Object> line = new LinkedHashMap<>();
@@ -95,7 +110,9 @@ public class JxcCheckoutController {
             line.put("goodsId", goods.getId());
             line.put("productId", product.getId());
             line.put("goodsName", goods.getName());
-            line.put("specifications", product.getSpecifications());
+            line.put("specifications", JxcCartOptions.withCutOption(product.getSpecifications(),
+                    JxcCartOptions.allowsCut(goods.getGoodsSn(), goods.getCutEnabled())
+                            ? JxcCartOptions.cutRequested(cart.getSpecifications()) : null));
             line.put("number", number);
             line.put("priceFen", toFen(quote.getUnitPrice()));
             line.put("listPriceFen", toFen(quote.getListPrice()));
@@ -105,6 +122,8 @@ public class JxcCheckoutController {
         }
 
         Map<String, Object> data = new LinkedHashMap<>();
+        String seasoningError = JxcCartOptions.seasoningError(chiliQuantity, goodsAmount.signum() > 0);
+        if (seasoningError != null) return ResponseUtil.fail(JxcOrderCode.STATE_NOT_ALLOWED, seasoningError);
         data.put("mode", delivery ? "delivery" : "pickup");
         data.put("lines", lines);
         data.put("goodsTotalFen", toFen(goodsAmount));
@@ -122,7 +141,11 @@ public class JxcCheckoutController {
         }
         fillLocation(address);
         data.put("address", addressView(address));
-        JxcDeliveryQuote valid = findValidQuote(userId, address, carts);
+        if (address.getLatitude() == null || address.getLongitude() == null) {
+            data.put("needLocation", true);
+            return ResponseUtil.ok(data);
+        }
+        JxcDeliveryQuote valid = findValidQuote(userId, address, carts, storeCode);
         if (valid == null) {
             data.put("freightFen", null);
             data.put("needQuote", true);
@@ -130,16 +153,27 @@ public class JxcCheckoutController {
         }
         data.put("quoteId", valid.getId());
         data.put("freightFen", valid.getAmountFen());
+        data.put("distanceMeters", valid.getDistanceMeters());
         data.put("quoteExpiresAt", toOffset(valid.getExpiresAt()));
         data.put("provider", valid.getProvider());
         data.put("payableFen", toFen(goodsAmount.add(BigDecimal.valueOf(valid.getAmountFen(), 2))));
         return ResponseUtil.ok(data);
     }
 
+    private static boolean validStore(String code) {
+        return JxcStores.ZHENGYUAN.equals(code) || JxcStores.HAIBIN.equals(code);
+    }
+
     @PostMapping("/delivery/quote")
     public Object createQuote(@LoginUser Integer userId, @RequestBody String body) {
         if (userId == null) {
             return ResponseUtil.unlogin();
+        }
+        String requestedStore = org.linlinjava.litemall.core.util.JacksonUtil.parseString(body, "storeCode");
+        String storeCode = requestedStore == null ? JxcStores.ZHENGYUAN : requestedStore;
+        if (!validStore(storeCode)) return ResponseUtil.fail(401, "请选择有效门店");
+        if (JxcStores.HAIBIN.equals(storeCode) && !stores.haibinPickupEnabled()) {
+            return ResponseUtil.fail(401, "海滨便民菜市场店暂未开放线上接单");
         }
         Integer addressId = org.linlinjava.litemall.core.util.JacksonUtil.parseInteger(body, "addressId");
         List<Integer> cartIds = org.linlinjava.litemall.core.util.JacksonUtil.parseIntegerList(body, "cartIds");
@@ -156,15 +190,18 @@ public class JxcCheckoutController {
             return ResponseUtil.fail(402, "购物车为空或包含无效商品");
         }
         try {
-            JxcDeliveryQuote quote = quoteService.createQuote(userId, address, carts);
+            JxcDeliveryQuote quote = quoteService.createQuote(userId, address, carts, storeCode);
             Map<String, Object> data = new LinkedHashMap<>();
             data.put("quoteId", quote.getId());
             data.put("freightFen", quote.getAmountFen());
+            data.put("distanceMeters", quote.getDistanceMeters());
             data.put("quoteExpiresAt", toOffset(quote.getExpiresAt()));
             data.put("provider", quote.getProvider());
             data.put("addressFingerprint", quote.getAddressFingerprint());
             data.put("cartFingerprint", quote.getCartFingerprint());
             return ResponseUtil.ok(data);
+        } catch (org.linlinjava.litemall.core.jxc.JxcSubmitException e) {
+            return ResponseUtil.fail(e.getErrno(), e.getMessage());
         } catch (org.linlinjava.litemall.core.jxc.delivery.DeliveryGateway.DeliveryGatewayException e) {
             // 渠道不可达/拒单：真实能力未配置或服务范围外，拒绝报价
             return ResponseUtil.fail(JxcOrderCode.MOCK_DELIVERY_DISABLED, e.getMessage());
@@ -178,14 +215,18 @@ public class JxcCheckoutController {
 
     // ------------------------------------------------------------------ 内部
 
-    private JxcDeliveryQuote findValidQuote(Integer userId, LitemallAddress address, List<LitemallCart> carts) {
-        String addressFp = JxcDeliveryQuoteService.addressFingerprint(userId, address);
+    @org.springframework.beans.factory.annotation.Value("${jxc.order.revised-flow:false}")
+    private boolean revisedFlow;
+
+    private JxcDeliveryQuote findValidQuote(Integer userId, LitemallAddress address, List<LitemallCart> carts, String storeCode) {
+        String addressFp = JxcDeliveryQuoteService.addressFingerprint(userId, address, storeCode);
         String cartFp = JxcDeliveryQuoteService.cartFingerprint(carts);
         JxcDeliveryQuote quote = quoteMapper.selectLatestValid(userId);
         if (quote == null) {
             return null;
         }
         if (!"VALID".equals(quote.getStatus())
+                || (revisedFlow && (!"MAP_BICYCLE".equals(quote.getProvider()) || quote.getDistanceMeters() == null))
                 || LocalDateTime.now().isAfter(quote.getExpiresAt())
                 || !addressFp.equals(quote.getAddressFingerprint())
                 || !cartFp.equals(quote.getCartFingerprint())) {

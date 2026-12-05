@@ -1,69 +1,105 @@
-<view class="page">
-
-  <view class="order-type-tabs">
-    <text
-      wx:for="{{tabs}}"
-      wx:key="id"
-      class="type-tab {{activeTab === item.id ? 'active' : ''}}"
-      data-index="{{index}}"
-      bindtap="switchTab"
-    >{{item.label}}</text>
-  </view>
-
-  <view wx:if="{{loading && !orders.length}}" class="state">
-    <van-loading size="20px" color="#111">加载中</van-loading>
-  </view>
-
-  <view wx:elif="{{needLogin}}" class="orders-empty">
-    <view>登录后查看自己的订单</view>
-  </view>
-
-  <system-error wx:elif="{{error}}" bind:retry="retryLoad" />
-
-  <block wx:else>
-    <view wx:if="{{!orders.length}}" class="orders-empty">
-      <view>{{activeTab === 'pickup' ? '暂无到店自取订单' : (activeTab === 'delivery' ? '暂无跑腿配送订单' : '暂无订单，去点些喜欢的熟食')}}</view>
-      <view class="empty-link" bindtap="goMenu">去点单</view>
-    </view>
-
-    <view class="order-list">
-      <view class="review-order" wx:for="{{orders}}" wx:key="id">
-        <view class="order-head">
-          <text class="order-status {{item.unpaid ? 'is-unpaid' : ''}}">{{item.statusText}}</text>
-          <text class="order-no">订单号 {{item.orderSn}}</text>
+<page-meta page-style="{{fuwang ? 'background: #fbf4e8; color: #302217;' : ''}}" />
+<view class="page {{fuwang ? 'fuwang' : ''}}">
+  <jxc-titlebar title="我的订单" style-mode="{{fuwang ? 'brand' : 'classic-warm'}}" back="{{fuwang}}" />
+  <view wx:if="{{fuwang}}" class="fuwang-orders-title">我的订单</view>
+  <image wx:if="{{fuwang}}" class="fuwang-orders-banner" src="/images/fuwang/orders-poster.webp" mode="widthFix" aria-label="津乡厨，熏肉熟食铺子" />
+  <view class="filters">
+    <view class="filter-controls">
+      <view class="segments" aria-label="订单类型">
+        <button wx:for="{{tabs}}" wx:key="id" class="segment {{activeTab === item.id ? 'selected' : ''}}"
+          aria-role="tab" aria-selected="{{activeTab === item.id}}" data-mode="{{item.id}}" bindtap="switchTab">{{item.label}}</button>
+      </view>
+      <picker wx:if="{{activeTab === 'all'}}" mode="selector" range="{{statusOptions}}" range-key="label"
+        value="{{statusIndex}}" bindchange="onStatusChange" class="status-picker">
+        <view class="status-picker-control">
+          <text>{{statusOptions[statusIndex].label}}</text>
+          <view class="status-arrow" aria-hidden="true" />
         </view>
+      </picker>
+    </view>
+    <image wx:if="{{!fuwang}}" class="chef" src="/images/jxc-little-chef.webp" mode="aspectFit" aria-hidden="true" />
+  </view>
 
-        <view class="order-goods">
-          <view class="order-line" wx:for="{{item.goods}}" wx:for-item="g" wx:key="name">
-            <text class="line-name">{{g.name}}<text wx:if="{{g.spec}}" class="line-spec"> {{g.spec}}</text> ×{{g.number}}</text>
-            <text class="line-price">¥{{g.price}}</text>
+  <view wx:if="{{loading && !orders.length}}" class="state"><van-loading size="22px" color="{{fuwang ? '#a52217' : '#643722'}}">加载中</van-loading></view>
+  <van-empty wx:elif="{{needLogin}}" image="" description="登录后查看自己的订单">
+    <van-icon slot="image" name="user-circle-o" size="58px" color="#a99a90" />
+  </van-empty>
+  <system-error wx:elif="{{error}}" bind:retry="retryLoad" />
+  <van-empty wx:elif="{{!orders.length}}" image="" description="{{activeTab === 'pickup' ? '暂无到店自取订单' : (activeTab === 'delivery' ? '暂无跑腿配送订单' : (statusIndex ? '暂无该状态的订单' : '暂无订单，去点些喜欢的熟食'))}}">
+    <van-icon slot="image" name="orders-o" size="58px" color="#a99a90" />
+    <van-button round color="{{fuwang ? '#a52217' : '#643722'}}" bind:click="goMenu">去点单</van-button>
+  </van-empty>
+  <view wx:else class="list-area">
+    <view class="order-list">
+      <view class="order" wx:for="{{orders}}" wx:key="id">
+        <view data-id="{{item.id}}" bindtap="openOrder" aria-role="button" aria-label="查看订单详情">
+          <view class="order-heading">
+            <view wx:if="{{fuwang}}" class="order-shop"><van-icon name="shop-o" size="31rpx" />津乡厨</view>
+            <text wx:else class="order-status">{{item.unpaid ? '待付款' : item.statusText}}</text>
+            <view class="order-meta">
+              <text wx:if="{{fuwang}}" class="order-state {{item.canPay || item.canConfirmPickup ? 'is-actionable' : ''}}">{{item.unpaid ? '待付款' : item.statusText}}</text>
+              <text wx:else class="order-date">{{item.orderDate}}</text>
+              <van-icon name="arrow" size="14px" />
+            </view>
+          </view>
+          <view wx:if="{{fuwang && item.orderDate}}" class="order-date fuwang-order-date">下单时间：{{item.orderDate}}</view>
+          <view wx:if="{{!fuwang && item.refundState === 'REFUNDED'}}" class="order-subtitle">退款已原路退回</view>
+          <view wx:elif="{{!fuwang && item.modeLabel}}" class="order-subtitle">{{item.modeLabel}}</view>
+
+          <view wx:if="{{item.unpaid}}" class="hint">{{item.payDeadlineText || '付款期限以服务端为准'}}</view>
+          <view wx:elif="{{item.refundState === 'REVIEW_PENDING'}}" class="hint">{{item.pickupPaused ? '退款待审核 · 已暂停取餐核销' : '退款申请审核中'}}</view>
+          <view wx:elif="{{item.refundState === 'REFUNDING'}}" class="hint">退款处理中，到账以服务端回执为准</view>
+          <view wx:elif="{{item.refundState === 'REFUND_ERROR'}}" class="hint">退款遇到异常，请联系商家</view>
+          <view wx:if="{{item.completionNotice}}" class="hint">{{item.completionNotice}}</view>
+
+          <view wx:for="{{item.goods}}" wx:for-item="g" wx:for-index="goodsIndex" wx:key="id" class="goods">
+            <image class="photo" src="{{g.picUrl || '/images/goods-placeholder.png'}}" mode="aspectFill" lazy-load
+              data-order-index="{{index}}" data-goods-index="{{goodsIndex}}" binderror="onGoodsImageError" />
+            <view class="goods-copy">
+              <view class="goods-title-line"><text class="food-title">{{g.name}}</text><text wx:if="{{fuwang}}" class="goods-number">×{{g.number}}</text></view>
+              <text wx:if="{{!fuwang || g.spec}}" class="goods-spec"><text wx:if="{{!fuwang}}">{{g.number}} 份<text wx:if="{{g.spec}}"> · </text></text>{{g.spec}}</text>
+            </view>
+            <text class="goods-price">¥{{g.price}}</text>
+          </view>
+
+          <view wx:if="{{!fuwang && (item.goods.length !== 1 || item.goods[0].number !== 1 || item.goods[0].price !== item.total)}}" class="summary">
+            <text>{{item.unpaid ? '待付' : '订单金额'}} <text class="total">¥{{item.total}}</text></text>
+          </view>
+          <view wx:if="{{!fuwang || item.refundState !== 'REFUNDED'}}" wx:for="{{item.refunds}}" wx:for-item="refund" wx:key="id" class="refund-line">
+            {{refund.label}} ¥{{refund.amount}}<text wx:if="{{refund.reason}}"> · {{refund.reason}}</text>
           </view>
         </view>
 
-        <view wx:if="{{item.unpaid}}" class="order-hint">待付款{{item.payDeadlineText ? ' · ' + item.payDeadlineText + ' 前' : ' · 付款期限以服务端为准'}}</view>
-        <view wx:elif="{{item.refundState === 'REVIEW_PENDING'}}" class="order-hint">退款申请审核中，商家驳回后可重新申请</view>
-        <view wx:elif="{{item.refundState === 'REFUNDING'}}" class="order-hint">退款处理中，到账以服务端回执为准</view>
-        <view wx:elif="{{item.refundState === 'REFUNDED'}}" class="order-hint">退款已完成，金额原路退回</view>
-        <view wx:elif="{{item.refundState === 'REFUND_ERROR'}}" class="order-hint">退款遇到异常，请联系商家</view>
-        <view wx:elif="{{item.pickupState === 'READY'}}" class="order-hint pickup"><text>可以取餐</text><text class="pickup-code">{{item.pickupCode}}</text><text>到店出示给店员</text></view>
-        <view wx:elif="{{item.pickupState === 'ACCEPTED'}}" class="order-hint pickup"><text>备餐中</text><text class="pickup-code">{{item.pickupCode}}</text><text>备好后可到店取餐</text></view>
-
-        <view wx:for="{{item.refunds}}" wx:for-item="refund" wx:key="id" class="order-hint">
-          {{refund.label}} ¥{{refund.amount}}<text wx:if="{{refund.reason}}"> · {{refund.reason}}</text>
+        <view wx:if="{{fuwang && item.showPickupCode}}" class="pickup pickup-ticket">
+          <view class="pickup-copy"><text>取餐码</text><text class="pickup-code">{{item.pickupCode}}</text></view>
+          <text wx:if="{{item.pickupPaused}}" class="pickup-note">待审核期间暂不可核销</text>
         </view>
-        <view class="order-foot">
-          <text class="order-total">{{item.unpaid ? '待付' : '订单金额'}} <text class="order-total-num">¥{{item.total}}</text></text>
-          <view class="order-actions">
-            <view wx:if="{{item.canSubscribe}}" class="order-btn {{item.noticeState === 'SUBSCRIBED' ? 'is-off' : ''}}" data-index="{{index}}" bindtap="onSubscribeNotice">{{item.noticeState === 'SUBSCRIBED' ? '已订阅取餐提醒' : (item.noticeState === 'PENDING' ? '登记中…' : '提醒我取餐')}}</view>
-            <view wx:if="{{item.canCancel}}" class="order-btn" data-index="{{index}}" bindtap="onCancel">{{item.cancelMode === 'REVIEW' ? '申请退款' : '取消订单'}}</view>
-            <view wx:if="{{item.canPay}}" class="order-btn primary" data-index="{{index}}" bindtap="onPay">去支付</view>
+        <view wx:if="{{fuwang || item.showPickupCode || item.canPay || item.canConfirmPickup || item.canConfirmDelivery || item.goods.length || item.canCancel || item.canContactShop || item.canSubscribe}}"
+          class="order-footer {{item.pickupPaused ? 'paused' : ''}}">
+          <view wx:if="{{!fuwang && item.showPickupCode}}" class="pickup">
+            <view class="pickup-copy"><text>取餐码</text><text class="pickup-code">{{item.pickupCode}}</text></view>
+            <text wx:if="{{item.pickupPaused}}" class="pickup-note">待审核期间暂不可核销</text>
+          </view>
+          <view wx:if="{{fuwang}}" class="footer-total">
+            {{item.unpaid ? '待付' : (item.refundState === 'REFUNDED' ? '实付金额' : '订单金额')}}：<text>¥{{item.total}}</text><text wx:if="{{item.refundState === 'REFUNDED'}}">（已退款）</text>
+          </view>
+          <view wx:if="{{item.canPay || item.canConfirmPickup || item.canConfirmDelivery || item.goods.length || item.canCancel || item.canContactShop || item.canSubscribe}}"
+            class="actions {{item.showPickupCode ? 'with-pickup' : ''}}">
+            <van-button wx:if="{{item.canCancel || item.canContactShop || item.canSubscribe}}" size="small" round="{{!fuwang}}" plain color="{{fuwang ? '#a52217' : '#653824'}}"
+              custom-class="quiet-action" data-id="{{item.id}}" bind:click="showMore">更多操作</van-button>
+            <van-button wx:if="{{item.goods.length}}" size="small" round="{{!fuwang}}" plain color="{{fuwang ? '#a52217' : '#653824'}}"
+              custom-class="reorder-action" loading="{{reorderingId === item.id}}" disabled="{{reorderingId !== null}}" data-index="{{index}}" bind:click="onReorder">再来一单</van-button>
+            <van-button wx:if="{{item.canConfirmPickup}}" size="small" round="{{!fuwang}}" color="{{fuwang ? '#a52217' : '#653824'}}" disabled="{{confirmingPickup}}"
+              data-index="{{index}}" bind:click="onConfirmPickup">确认取餐</van-button>
+            <van-button wx:if="{{item.canConfirmDelivery}}" size="small" round="{{!fuwang}}" color="{{fuwang ? '#a52217' : '#653824'}}" disabled="{{confirmingPickup}}"
+              data-index="{{index}}" data-mode="delivery" bind:click="onConfirmPickup">确认送达</van-button>
+            <van-button wx:if="{{item.canPay}}" size="small" round="{{!fuwang}}" color="{{fuwang ? '#a52217' : '#653824'}}" data-index="{{index}}" bind:click="onPay">去支付</van-button>
           </view>
         </view>
       </view>
     </view>
-
-    <view wx:if="{{orders.length && finished}}" class="list-end">没有更多了</view>
-  </block>
+    <van-divider wx:if="{{finished}}" content-position="center">没有更多了</van-divider>
+  </view>
 </view>
 
-
+<van-action-sheet show="{{moreOrderId !== null}}" actions="{{moreActions}}" cancel-text="取消" bind:select="selectMore" bind:cancel="closeMore" bind:close="closeMore" />

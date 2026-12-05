@@ -18,6 +18,10 @@ public interface JxcMemberMapper {
     /** 读取会员资料；没有资料返回 null。 */
     JxcMemberRow selectProfile(@Param("userId") Integer userId);
 
+    JxcMemberRow selectProfileForUpdate(@Param("userId") Integer userId);
+
+    int ensureDefaultProfile(@Param("userId") Integer userId);
+
     /** 首次开通时插入资料，version 从 0 开始。 */
     int insertProfile(JxcMemberRow row);
 

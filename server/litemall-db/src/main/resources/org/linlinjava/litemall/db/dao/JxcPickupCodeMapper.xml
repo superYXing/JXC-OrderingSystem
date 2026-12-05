@@ -1,0 +1,27 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<!DOCTYPE mapper PUBLIC "-//mybatis.org//DTD Mapper 3.0//EN" "https://mybatis.org/dtd/mybatis-3-mapper.dtd">
+<mapper namespace="org.linlinjava.litemall.db.dao.JxcPickupCodeMapper">
+    <select id="selectCode" resultType="string">
+        select pickup_code from jxc_order_pickup_code where order_id = #{orderId}
+    </select>
+    <insert id="createDay">
+        insert into jxc_pickup_day_sequence (pickup_date, last_number) values (#{date}, 0)
+        on duplicate key update pickup_date = pickup_date
+    </insert>
+    <select id="lockDay" resultType="int">
+        select last_number from jxc_pickup_day_sequence where pickup_date = #{date} for update
+    </select>
+    <select id="hasLegacyCode" resultType="boolean">
+        select exists(
+            select 1 from jxc_order_fulfillment f
+            where f.pickup_code = #{code} and f.accept_at &gt;= #{start} and f.accept_at &lt; #{end}
+              and not exists (select 1 from jxc_order_pickup_code p where p.order_id = f.order_id)
+        )
+    </select>
+    <update id="saveNumber">
+        update jxc_pickup_day_sequence set last_number = #{number} where pickup_date = #{date}
+    </update>
+    <insert id="insertCode">
+        insert into jxc_order_pickup_code (order_id, pickup_date, pickup_code) values (#{orderId}, #{date}, #{code})
+    </insert>
+</mapper>
